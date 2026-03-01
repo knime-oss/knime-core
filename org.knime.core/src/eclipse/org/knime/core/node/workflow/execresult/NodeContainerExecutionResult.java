@@ -44,6 +44,9 @@
  */
 package org.knime.core.node.workflow.execresult;
 
+import java.util.Objects;
+
+import org.knime.core.node.util.CheckUtils;
 import org.knime.core.node.workflow.NodeMessage;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -86,8 +89,9 @@ public abstract class NodeContainerExecutionResult
     /** Get a node message that was set during execution.
      * @return The node message. */
     @JsonProperty("nodeMessage")
+    @Override
     public NodeMessage getNodeMessage() {
-        return m_message;
+        return Objects.requireNonNullElse(m_message, NodeMessage.NONE);
     }
 
     /** Set a node message.
@@ -95,7 +99,7 @@ public abstract class NodeContainerExecutionResult
      */
     @JsonProperty("nodeMessage")
     public void setMessage(final NodeMessage message) {
-        m_message = message;
+        m_message = CheckUtils.checkArgumentNotNull(message, "Message must not be null");
     }
 
     /** Request a reset of the node after loading the result. The node is
