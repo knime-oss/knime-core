@@ -135,7 +135,8 @@ final class VirtualSubNodeOutputWaiter {
             } else {
                 // get errors (or, if there are none, warnings) from workflow, prepend some text
                 return Optional.of(wfm.getNodeErrorSummary().or(wfm::getNodeWarningSummary) //
-                    .map(msg -> msg.modify().withSummary("Errors in workflow - %s".formatted(msg.getSummary())).build()
+                    .map(s -> s.message().modify()
+                        .withSummary("Errors in workflow - %s".formatted(s.message().getSummary())).build()
                         .orElseThrow())
                     .orElse(getNonExecutedNodesListMessage(nonExecutedNodesList, wfm)));
             }

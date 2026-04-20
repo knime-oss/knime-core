@@ -48,8 +48,10 @@ package org.knime.core.node.workflow;
 import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Deque;
+import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
+import java.util.function.Predicate;
 
 import org.knime.core.node.CanceledExecutionException;
 import org.knime.core.node.Node;
@@ -203,9 +205,9 @@ public abstract class NodeExecutionJob implements Runnable {
                     if (status.isSuccess()) {
                         String elapsed = StringFormat.formatElapsedTime(System.currentTimeMillis() - time);
                         m_logger.info(m_nc.getNameWithID() + " End execute (" + elapsed + ")");
-                    } else if (m_nc instanceof SubNodeContainer) { //TODO handle try-catch for
-                                                                   //NativeNodeContainers here too!
-                        if (checkForTryCatchScope((SingleNodeContainer)m_nc, status)) {
+                    } else if (m_nc instanceof SubNodeContainer subNC) {
+                        //TODO handle try-catch for NativeNodeContainers here too!
+                        if (checkForTryCatchScope(subNC, status)) {
                             status = NodeContainerExecutionStatus.SUCCESS;
                         }
                     }
@@ -229,31 +231,84 @@ public abstract class NodeExecutionJob implements Runnable {
     }
 
     /**
-     * Checks whether a node is part of try-catch-scope.
+     * Checks whether a component is part of try-catch-scope and if so, marks it inactive and stores error details
+     * for the catch node to report.
      *
-     * @param snc the node to check
-     * @param the failure status with the error message to be set on the node after reset
+     * @param snc the component to check
+     * @param status the failure status with the error message
      * @return <code>true</code> if the error has been caught (try-catch-scope), otherwise <code>false</code>
      */
-    private static boolean checkForTryCatchScope(final SingleNodeContainer snc,
+    private static boolean checkForTryCatchScope(final SubNodeContainer snc,
         final NodeContainerExecutionStatus status) {
         assert !status.isSuccess();
         //TODO: only be called for SubNodeContainers so far - see NativeNodeContainer.setInactive() -> refactor
-        FlowTryCatchContext tcslc = snc.getFlowObjectStack().peek(FlowTryCatchContext.class);
-        if ((tcslc != null) && (!tcslc.isInactiveScope())) {
+        final FlowTryCatchContext tcslc = snc.getFlowObjectStack() //
+            .peekOptional(FlowTryCatchContext.class) //
+            .filter(Predicate.not(FlowTryCatchContext::isInactiveScope)) //
+            .orElse(null);
+        if (tcslc != null) {
             // failure inside an active try-catch:
             // make node inactive and preserve error message(s)
             if (snc.setInactive()) {
-                final NodeMessage msg = status.getNodeMessage().prependMessage("Execution failed in Try-Catch block: ");
-                String errorMessage = msg.getMessage();
-                snc.setNodeMessage(msg);
-                // and store information such that the catch-node can report it
-                tcslc.setErrorToFlowObjectStack(snc.getName(), errorMessage, null, null,
+                final NodeMessage nodeMessage = status.getNodeMessage();
+                final String reason = nodeMessage.getMessage();
+                final Map<NodeID, NodeMessage> childErrors = nodeMessage.getChildErrors();
+                final String details;
+                if (!childErrors.isEmpty()) {
+                    final var sb = new StringBuilder();
+                    appendChildErrors(sb, snc.getWorkflowManager(), childErrors, 0);
+                    details = sb.toString().stripTrailing();
+                } else {
+                    // native-node failure, or remote execution (childErrors not transported over JSON)
+                    details = nodeMessage.getIssue().orElse(null);
+                }
+                snc.setNodeMessage(nodeMessage.prependMessage("Execution failed in Try-Catch block: "));
+                tcslc.setErrorToFlowObjectStack(snc.getName(), reason, details, null,
                     snc.getOutgoingFlowObjectStack());
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * Recursively appends a human-readable, indented tree of per-node error messages to {@code sb}.
+     * Each line is {@code <indent><node name>: <error>} for leaf (native) nodes, or
+     * {@code <indent><component name>:} followed by indented children for nested components.
+     *
+     * <p>Example output for a component containing a nested component that in turn has a failing node:
+     * <pre>
+     * Inner Component #5:
+     *   CSV Writer #12: Access denied to /data/out.csv
+     * </pre>
+     * And for multiple failing leaves at the same level:
+     * <pre>
+     * CSV Writer #12: Access denied to /data/out.csv
+     * Math Formula #7: Division by zero in column "x"
+     * </pre>
+     *
+     * @param sb     buffer to append to
+     * @param wfm    workflow manager owning the nodes in {@code childErrors}
+     * @param childErrors map from node ID to its error message
+     * @param depth  current nesting depth (controls indentation)
+     */
+    private static void appendChildErrors(final StringBuilder sb, final WorkflowManager wfm,
+        final Map<NodeID, NodeMessage> childErrors, final int depth) {
+        final String indent = "  ".repeat(depth);
+        for (var entry : childErrors.entrySet()) {
+            final NodeID nodeId = entry.getKey();
+            final NodeMessage msg = entry.getValue();
+            final NodeContainer nc = wfm.getNodeContainer(nodeId);
+            final String name = nc != null ? nc.getNameWithID() : nodeId.toString();
+            if (!msg.getChildErrors().isEmpty() && nc instanceof SubNodeContainer childSnc) {
+                // nested component: print as structural header, then recurse
+                sb.append(indent).append(name).append(":\n");
+                appendChildErrors(sb, childSnc.getWorkflowManager(), msg.getChildErrors(), depth + 1);
+            } else {
+                // leaf node: print name and its error message
+                sb.append(indent).append(name).append(": ").append(msg.getMessage()).append('\n');
+            }
+        }
     }
 
     private void logError(final Throwable e) {

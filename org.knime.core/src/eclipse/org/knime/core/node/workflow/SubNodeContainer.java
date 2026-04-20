@@ -2762,6 +2762,7 @@ public final class SubNodeContainer extends SingleNodeContainer
      */
     private static void collectErrorMessagesRecursively(final WorkflowManager wfm,
         final Map<NodeContainer, NodeMessage> result) {
+        assert wfm.isLockedByCurrentThread() : "Workflow manager must be locked by current thread.";
         for (NodeContainer nc : wfm.getNodeContainers()) {
             if (nc.getNodeMessage().getMessageType() == NodeMessage.Type.ERROR) {
                 result.put(nc, nc.getNodeMessage());

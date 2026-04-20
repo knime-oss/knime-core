@@ -7337,6 +7337,30 @@ public final class WorkflowManager extends NodeContainer
     }
 
     /**
+     * Return type of {@link WorkflowManager#getNodeErrorSummary()} and
+     * {@link WorkflowManager#getNodeWarningSummary()}: bundles the human-readable summary {@link Message} with an
+     * optional per-node error detail map.
+     *
+     * @param message the human-readable summary
+     * @param childErrors per-node error details; empty for warning summaries and connectivity-problem summaries
+     * @noreference This class is not intended to be referenced by clients.
+     * @since 5.12
+     */
+    public record NodeSummary(Message message, Map<NodeID, NodeMessage> childErrors) {
+
+        /**
+         * Converts to a {@link NodeMessage} of the given type, attaching the child error map so that downstream
+         * consumers (e.g. try-catch catch nodes) can inspect per-node root causes.
+         *
+         * @param type the message type (ERROR or WARNING) to apply
+         * @return a new {@link NodeMessage} carrying the summary text and all child error details
+         */
+        public NodeMessage toNodeMessage(final NodeMessage.Type type) {
+            return message.toNodeMessage(type).withChildErrors(childErrors);
+        }
+    }
+
+    /**
      * Attempts to extract the useful errors by identifying the errors in the workflow. Some smart filtering is applied:
      * <ul>
      * <li>Unconnected inputs are more important than errors</li>
@@ -7345,12 +7369,16 @@ public final class WorkflowManager extends NodeContainer
      * <li>At most three messages</li>
      * </ul>
      *
-     * @return Message object describing the error or an <i>empty</i> when there are no errors.
+     * @return A {@link NodeSummary} with (1) a {@link Message} summarizing the errors and (2) a filtered map of the
+     *         relevant error details: those node containers (by {@link NodeID}) whose error messages contributed to the
+     *         summary, after breadth-first suppression and de-duplication. The map preserves insertion order and is
+     *         empty when the summary describes connectivity problems rather than execution errors. Returns
+     *         {@link Optional#empty()} when there are no errors at all.
      * @noreference While this method is public, it is not intended to be referenced by clients.
      * @see #getNodeWarningSummary()
      * @since 4.1
      */
-    public Optional<Message> getNodeErrorSummary() {
+    public Optional<NodeSummary> getNodeErrorSummary() {
         try (WorkflowLock lock = assertLock()) {
             final var msgBuilder = Message.builder();
             Map<NodeContainer, String> erroredNodes = new LinkedHashMap<>();
@@ -7381,7 +7409,7 @@ public final class WorkflowManager extends NodeContainer
                         msg = StringUtils.removeStart(msg, "\n");
                     } else if (!nc.getInternalState().isExecuted()) {
                         if (nc instanceof WorkflowManager wfm) {
-                            msg = wfm.getNodeErrorSummary().map(Message::getSummary).orElse(null);
+                            msg = wfm.getNodeErrorSummary().map(s -> s.message().getSummary()).orElse(null);
                         } else if (nodeMessage.getMessageType() == Type.WARNING // SNC with warning and input available
                             && assembleInputData(nc.getID(), new PortObject[nc.getNrInPorts()])) {
                             msg = nodeMessage.getMessage();
@@ -7389,9 +7417,7 @@ public final class WorkflowManager extends NodeContainer
                     }
                     // ignore error message that is inactive (caught by the try catch)
                     if (msg != null && !nc.isInactive()) {
-                        if (!erroredNodes.values().contains(msg)) { // no duplicates of the same message
-                            erroredNodes.put(nc, msg);
-                        }
+                        erroredNodes.put(nc, msg);
                         Set<NodeID> successors = m_workflow.getBreadthFirstListOfNodeAndSuccessors(id, false).keySet();
                         downstreamNodesOfErroredNodes.addAll(successors);
                     }
@@ -7412,20 +7438,23 @@ public final class WorkflowManager extends NodeContainer
                 if (notFullyConnectedNodes.stream().anyMatch(NodeContainer::isDeletable)) {
                     msgBuilder.addResolutions("Delete unconnected node(s) from inner workflow.");
                 }
+            } else if (erroredNodes.size() == 1) {
+                final var en = erroredNodes.entrySet().iterator().next();
+                final var nameWithID = en.getKey().getNameWithID(getID());
+                msgBuilder.withSummary("Contains one node with execution failure (%s)".formatted(nameWithID));
+                msgBuilder.addTextIssue("%s: %s".formatted(nameWithID, en.getValue()));
             } else if (!erroredNodes.isEmpty()) {
-                if (erroredNodes.size() == 1) {
-                    final var en = erroredNodes.entrySet().iterator().next();
-                    final var nameWithID = en.getKey().getNameWithID(getID());
-                    msgBuilder.withSummary("Contains one node with execution failure (%s)".formatted(nameWithID));
-                    msgBuilder.addTextIssue("%s: %s".formatted(nameWithID, en.getValue()));
-                } else {
-                    msgBuilder.withSummary("Contains %d nodes with execution failure".formatted(erroredNodes.size()));
-                    erroredNodes.entrySet().stream().limit(3)//
-                        .map(entry -> entry.getKey().getNameWithID(getID()) + ": " + entry.getValue())//
-                        .forEach(msgBuilder::addTextIssue);
-                }
+                msgBuilder.withSummary("Contains %d nodes with execution failure".formatted(erroredNodes.size()));
+                Set<String> duplicatedMessages = new HashSet<>();
+                erroredNodes.entrySet().stream() //
+                    .filter(entry -> duplicatedMessages.add(entry.getValue())) //
+                    .limit(3) //
+                    .map(entry -> entry.getKey().getNameWithID(getID()) + ": " + entry.getValue()) //
+                    .forEach(msgBuilder::addTextIssue);
             }
-            return msgBuilder.build();
+            final Map<NodeID, NodeMessage> relevantErrors = erroredNodes.keySet().stream().collect(
+                Collectors.toMap(NodeContainer::getID, NodeContainer::getNodeMessage, (a, b) -> a, LinkedHashMap::new));
+            return msgBuilder.build().map(msg -> new NodeSummary(msg, relevantErrors));
         }
     }
 
@@ -7434,11 +7463,11 @@ public final class WorkflowManager extends NodeContainer
      * when the workflow failed to execute but there are no errors. Nodes having failing during configuration ("No
      * configuration available") will have no error message but a warning.
      *
-     * @return Message containing warnings, if any.
+     * @return A {@link NodeSummary} with the warning message; the child-errors map is always empty for warnings.
      * @noreference While this method is public, it is not intended to be referenced by clients.
      * @since 4.1
      */
-    public Optional<Message> getNodeWarningSummary() {
+    public Optional<NodeSummary> getNodeWarningSummary() {
         try (WorkflowLock lock = assertLock()) {
             final var msgBuilder = Message.builder();
             final Map<NodeContainer, String> warnedNodes = new LinkedHashMap<>();
@@ -7479,7 +7508,7 @@ public final class WorkflowManager extends NodeContainer
                     .forEach(msgBuilder::addTextIssue);
                 }
             }
-            return msgBuilder.build();
+            return msgBuilder.build().map(msg -> new NodeSummary(msg, Map.of()));
         }
     }
 
