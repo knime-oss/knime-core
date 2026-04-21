@@ -298,6 +298,32 @@ public final class ConvenienceMethods {
     }
 
     /**
+     * Returns the value of the given environment variable if set, otherwise the value of the given system property if
+     * set, otherwise the fallback value. {@code null} arguments are skipped.
+     *
+     * @param envVar the environment variable name, or {@code null} to skip
+     * @param property the system property name, or {@code null} to skip
+     * @param fallback the fallback value, may be {@code null}
+     * @return the first non-{@code null} value among env var, system property, and fallback, or {@code null}
+     * @since 5.12
+     */
+    public static String getEnvOrPropertyOrFallback(final String envVar, final String property, final String fallback) {
+        if (envVar != null) {
+            final var envValue = System.getenv(envVar);
+            if (envValue != null) {
+                return envValue;
+            }
+        }
+        if (property != null) {
+            final var propValue = System.getProperty(property);
+            if (propValue != null) {
+                return propValue;
+            }
+        }
+        return fallback;
+    }
+
+    /**
      * This methods creates a predicate for use in a stream's filter operation (e.g.). It will filter duplicates based
      * on the given function.<br />
      * Example usage:
