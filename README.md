@@ -9,6 +9,14 @@ This repository contains the source code of [KNIME Analytics Platform](http://ww
 
 * _org.knime.core.*_: API definitions and framework
 
+### Implemented Parameters
+
+#### `org.knime.core`
+
+| Parameter name | Default value | Possible other values | Description |
+| --- | --- | --- | --- |
+| `-Dknime.showaction.metanodelock=<value>` | `false` | `true` | Enables the metanode/component lock action in the UI. |
+
 ### Development
 Instructions for how to develop extensions for KNIME Analytics Platform can be found in the _knime-sdk-setup_ repository on [Github](https://github.com/KNIME/knime-sdk-setup).
 
