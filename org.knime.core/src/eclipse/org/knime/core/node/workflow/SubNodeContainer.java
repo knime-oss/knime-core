@@ -2718,12 +2718,11 @@ public final class SubNodeContainer extends SingleNodeContainer
 
     /** Called by {@link #setInactive()} to run all nodes in the contained workflow. */
     private void executeAndWaitInactively() {
-        //collect all inner error node messages to set them again later after reset
-        Map<NodeID, NodeMessage> innerNodeMessages = m_wfm.getNodeContainers().stream()
-                .filter(nc -> nc.getNodeMessage().getMessageType() == NodeMessage.Type.ERROR)
-                .collect(Collectors.toMap(nc -> nc.getID(), nc -> nc.getNodeMessage()));
         m_isPerformingActionCalledFromParent = true;
         try (WorkflowLock lock = m_wfm.lock()) {
+            //collect all inner error node messages recursively to set them again later after reset
+            Map<NodeContainer, NodeMessage> innerNodeMessages = new HashMap<>();
+            collectErrorMessagesRecursively(m_wfm, innerNodeMessages);
             m_subnodeScopeContext.inactiveScope(true);
             m_wfm.cancelExecution();
             //'execute' inner workflow manager locally to propagate inactive port states
@@ -2747,11 +2746,31 @@ public final class SubNodeContainer extends SingleNodeContainer
             // restore job manager
             m_wfm.setJobManager(jobManager);
 
-            //set inner node error messages
-            innerNodeMessages.entrySet().stream()
-                .forEach(e -> m_wfm.getNodeContainer(e.getKey()).setNodeMessage(e.getValue()));
+            //set inner node error messages recursively
+            innerNodeMessages.forEach((nc, msg) -> nc.setNodeMessage(msg));
         } finally {
             m_isPerformingActionCalledFromParent = false;
+        }
+    }
+
+    /**
+     * Recursively collects all node containers with an ERROR message within the given workflow manager (including
+     * nested metanodes and components).
+     *
+     * @param wfm the workflow manager to scan
+     * @param result map to populate with node container → message entries
+     */
+    private static void collectErrorMessagesRecursively(final WorkflowManager wfm,
+        final Map<NodeContainer, NodeMessage> result) {
+        for (NodeContainer nc : wfm.getNodeContainers()) {
+            if (nc.getNodeMessage().getMessageType() == NodeMessage.Type.ERROR) {
+                result.put(nc, nc.getNodeMessage());
+            }
+            if (nc instanceof WorkflowManager nestedWfm) {
+                collectErrorMessagesRecursively(nestedWfm, result);
+            } else if (nc instanceof SubNodeContainer snc) {
+                collectErrorMessagesRecursively(snc.getWorkflowManager(), result);
+            }
         }
     }
 
