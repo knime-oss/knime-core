@@ -1407,6 +1407,32 @@ public class TokenizerSettings {
     }
 
     /**
+     * Returns the size of the biggest, stored pattern in this instance of
+     * {@link TokenizerSettings}. This is relevant for the {@link Tokenizer}, as it
+     * uses a ringbuffer of fixed length, which should be at least one slot bigger
+     * than the size returned by this method.
+     *
+     * @return the size of the biggest, stored pattern
+     * @since 5.12
+     */
+    int getBiggestPatternSize() {
+        // all whitespaces returned by `getAllWhiteSpaces()` are only 1 char in size
+        var size = 1;
+        for (var comment : m_commentPatterns) {
+            size = Math.max(size, comment.getBegin().length());
+            size = Math.max(size, comment.getEnd().length());
+        }
+        for (var delimiter : m_delimPatterns) {
+            size = Math.max(size, delimiter.getDelimiter().length());
+        }
+        for (var quote : m_quotePatterns) {
+            size = Math.max(size, quote.getLeft().length());
+            size = Math.max(size, quote.getRight().length());
+        }
+        return size;
+    }
+
+    /**
      * takes a string that could contain "\t", or "\n", or "\\", and returns a
      * corresponding string with these patterns replaced by the characters '\t',
      * '\n', '\'.

@@ -212,6 +212,27 @@ public final class TokenizerTest extends TestCase {
     }
 
     /**
+     * Long delimiters must not overflow the tokenizer pushback buffer.
+     *
+     * @throws TokenizerException if tokenizing fails unexpectedly.
+     */
+    public void testLongDelimiterPattern() throws TokenizerException {
+        final String delimiter = "https://bli.blablubbb.com/app/emails/detail/";
+        final String remainder = "404753043 To: \"Max Mustermann Junior\"  Subject: Re: I";
+        final String inputString = delimiter + remainder;
+
+        TokenizerSettings settings = new TokenizerSettings();
+        settings.addDelimiterPattern(delimiter, false, false, false);
+
+        Tokenizer tokenizer = new Tokenizer(new StringReader(inputString));
+        tokenizer.setSettings(settings);
+
+        assertEquals("", tokenizer.nextToken());
+        assertEquals(remainder, tokenizer.nextToken());
+        assertNull(tokenizer.nextToken());
+    }
+
+    /**
      * Test for <code>pushBack()</code> method. Pushs back a "normal" token
      * and expects it back. Pushs back same token 7 times. Pushs back
      * <code>null</code>.

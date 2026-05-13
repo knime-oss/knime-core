@@ -150,10 +150,10 @@ public class Tokenizer {
     private static final int WSCHAR = 16;
 
     /*
-     * the buffer must be at least as long as the longest
-     * (quote/delimiter/...)pattern
+     * The pushback ring buffer must have one slot more than the longest
+     * pattern because m_eobIdx acts as a sentinel for an empty buffer.
      */
-    private static final int BUFFER_LENGTH = 31;
+    private static final int DEFAULT_BUFFER_LENGTH = 31;
 
     /* our read buffer, realized as ring buffer with the following pointers */
     private int[] m_readBuffer;
@@ -216,7 +216,7 @@ public class Tokenizer {
     public Tokenizer(final Reader source) {
 
         m_source = source;
-        m_readBuffer = new int[BUFFER_LENGTH];
+        m_readBuffer = new int[DEFAULT_BUFFER_LENGTH];
         m_currIdx = 0;
         m_eobIdx = 0;
 
@@ -491,7 +491,7 @@ public class Tokenizer {
                 m_readBytes++;
                 if (m_readBuffer[m_currIdx] == CR) {
                     // read the next char to see if we need to swallow the CR
-                    m_eobIdx = (m_eobIdx + 1) % BUFFER_LENGTH;
+                    m_eobIdx = (m_eobIdx + 1) % m_readBuffer.length;
                     if ((m_readBuffer[m_eobIdx] = m_source.read()) == LF) {
                         m_currIdx = m_eobIdx;
                         // incr currIdx as well, which makes them equal again...
@@ -500,7 +500,7 @@ public class Tokenizer {
                 }
             } else {
                 // take the next character from the buffer
-                m_currIdx = (m_currIdx + 1) % BUFFER_LENGTH;
+                m_currIdx = (m_currIdx + 1) % m_readBuffer.length;
             }
             if (m_readBuffer[m_currIdx] == LF) {
                 m_lineNo++;
@@ -531,7 +531,7 @@ public class Tokenizer {
         m_readBuffer[m_currIdx] = c;
         m_currIdx--;
         if (m_currIdx < 0) {
-            m_currIdx += BUFFER_LENGTH;
+            m_currIdx += m_readBuffer.length;
         }
         if (c == LF) {
             m_lineNo--;
@@ -1150,12 +1150,18 @@ public class Tokenizer {
      * @param ftSettings the settings object containing new settings.
      */
     public void setSettings(final TokenizerSettings ftSettings) {
-
         if (m_settingsLocked) {
             throw new IllegalStateException("Don't change tokenizer settings"
                     + " after reading from it.");
         }
-
+        // check whether all patterns in the settings would fit in the buffer.
+        // see comment on the `DEFAULT_BUFFER_LENGTH` on why we add one.
+        final var requiredSize = ftSettings.getBiggestPatternSize() + 1;
+        if (m_readBuffer.length < requiredSize) {
+            final var readBuffer = new int[requiredSize];
+            System.arraycopy(m_readBuffer, 0, readBuffer, 0, m_readBuffer.length);
+            m_readBuffer = readBuffer;
+        }
         // blow the old settings away.
         // let all characters be of type 'normal'.
         for (int i = 0; i <= MAX_CHAR; i++) {
