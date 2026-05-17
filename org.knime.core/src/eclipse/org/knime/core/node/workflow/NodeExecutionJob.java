@@ -259,8 +259,11 @@ public abstract class NodeExecutionJob implements Runnable {
                     appendChildErrors(sb, snc.getWorkflowManager(), childErrors, 0);
                     details = sb.toString().stripTrailing();
                 } else {
-                    // native-node failure, or remote execution (childErrors not transported over JSON)
-                    details = nodeMessage.getIssue().orElse(null);
+                    // No nested error map (e.g. remote execution where the child map is not transported over JSON, or
+                    // the snc failed before producing children). Still include the failing container's id+name so that
+                    // FailingNodeDetails is strictly richer than FailingNodeMessage.
+                    final String issue = nodeMessage.getIssue().orElse(reason);
+                    details = snc.getID() + " " + snc.getName() + ": " + issue;
                 }
                 snc.setNodeMessage(nodeMessage.prependMessage("Execution failed in Try-Catch block: "));
                 tcslc.setErrorToFlowObjectStack(snc.getName(), reason, details, null,
@@ -273,18 +276,20 @@ public abstract class NodeExecutionJob implements Runnable {
 
     /**
      * Recursively appends a human-readable, indented tree of per-node error messages to {@code sb}.
-     * Each line is {@code <indent><node name>: <error>} for leaf (native) nodes, or
-     * {@code <indent><component name>:} followed by indented children for nested components.
+     * Each line is {@code <indent><id> <node name>: <error>} for leaf (native) nodes, or
+     * {@code <indent><id> <component name>:} followed by indented children for nested components.
+     * The path/id column comes first so that regex-based extraction of node references is reliable
+     * and the ids align in a fixed left column under each other.
      *
      * <p>Example output for a component containing a nested component that in turn has a failing node:
      * <pre>
-     * Inner Component #5:
-     *   CSV Writer #12: Access denied to /data/out.csv
+     * 4:71:0:69 Inner Component:
+     *   4:71:0:69:0:12 CSV Writer: Access denied to /data/out.csv
      * </pre>
      * And for multiple failing leaves at the same level:
      * <pre>
-     * CSV Writer #12: Access denied to /data/out.csv
-     * Math Formula #7: Division by zero in column "x"
+     * 4:71:0:12 CSV Writer: Access denied to /data/out.csv
+     * 4:71:0:7 Math Formula: Division by zero in column "x"
      * </pre>
      *
      * @param sb     buffer to append to
@@ -299,14 +304,15 @@ public abstract class NodeExecutionJob implements Runnable {
             final NodeID nodeId = entry.getKey();
             final NodeMessage msg = entry.getValue();
             final NodeContainer nc = wfm.getNodeContainer(nodeId);
-            final String name = nc != null ? nc.getNameWithID() : nodeId.toString();
+            // path-first format: <id> <name>; if the node is no longer available, fall back to the id alone
+            final String idAndName = nc != null ? (nc.getID() + " " + nc.getName()) : nodeId.toString();
             if (!msg.getChildErrors().isEmpty() && nc instanceof SubNodeContainer childSnc) {
                 // nested component: print as structural header, then recurse
-                sb.append(indent).append(name).append(":\n");
+                sb.append(indent).append(idAndName).append(":\n");
                 appendChildErrors(sb, childSnc.getWorkflowManager(), msg.getChildErrors(), depth + 1);
             } else {
-                // leaf node: print name and its error message
-                sb.append(indent).append(name).append(": ").append(msg.getMessage()).append('\n');
+                // leaf node: print id + name + its error message
+                sb.append(indent).append(idAndName).append(": ").append(msg.getMessage()).append('\n');
             }
         }
     }
