@@ -1054,9 +1054,17 @@ public final class Node {
                         setOutPortObjects(outs, false, false);
                         createMessageAwareErrorAndNotify("Execution failed in Try-Catch block", th);
                         // and store information catch-node can report it
-                        final var details = ClassUtils.castOptional(MessageAwareException.class, th) //
+                        final var rawIssue = ClassUtils.castOptional(MessageAwareException.class, th) //
                             .map(mae -> mae.getKNIMEMessage().toLogPrintable()) //
-                            .orElse(null);
+                            .orElseGet(th::getMessage);
+                        // Prepend the node's path (id) and name so FailingNodeDetails is consistent with
+                        // the component case and always richer than FailingNodeMessage, e.g.
+                        // "3:5:0:2 CSV Writer "
+                        final var nodeIdStr = NodeContext.getContextOptional() //
+                            .map(NodeContext::getNodeContainer) //
+                            .map(nc -> nc.getID().toString() + " ") //
+                            .orElse("");
+                        final var details = nodeIdStr + getName() + ": " + rawIssue;
                         final var stacktrace = new StringWriter();
                         th.printStackTrace(new PrintWriter(stacktrace));
                         tcslc.setErrorToFlowObjectStack(getName(), th.getMessage(), details, stacktrace.toString(),
