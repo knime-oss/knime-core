@@ -52,7 +52,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
-import org.eclipse.core.runtime.IProduct;
 import org.eclipse.core.runtime.Platform;
 import org.eclipse.equinox.internal.p2.core.helpers.ServiceHelper;
 import org.eclipse.equinox.internal.p2.metadata.IRequiredCapability;
@@ -64,6 +63,7 @@ import org.eclipse.equinox.p2.metadata.IInstallableUnit;
 import org.eclipse.equinox.p2.metadata.IRequirement;
 import org.eclipse.equinox.p2.query.IQueryResult;
 import org.eclipse.equinox.p2.query.QueryUtil;
+import org.eclipse.osgi.service.environment.EnvironmentInfo;
 import org.knime.core.node.NodeLogger;
 import org.knime.core.util.EclipseUtil;
 import org.osgi.framework.Bundle;
@@ -80,7 +80,9 @@ import org.osgi.framework.FrameworkUtil;
  */
 @SuppressWarnings("restriction")
 public final class OSGIHelper {
+
     private static Map<Bundle, IInstallableUnit> bundleToFeatureMap = new HashMap<>();
+
     private static IProfile p2Profile;
 
     /**
@@ -243,24 +245,44 @@ public final class OSGIHelper {
         }
     }
 
+    private static class EnvironmentInfoGetter {
+        public static EnvironmentInfo get() {
+            final var bc = BundleGetter.get(OSGIHelper.class).getBundleContext();
+            if (bc == null) {
+                return null;
+            }
+            final var ref = bc.getServiceReference(EnvironmentInfo.class);
+            if (ref == null) {
+                return null;
+            }
+            final var info = bc.getService(ref);
+            if (info == null) {
+                return null;
+            }
+            bc.ungetService(ref);
+            return info;
+        }
+    }
+
     private static class ProductNameGetter {
         public static String get() {
-            IProduct product = Platform.getProduct();
-            if (product != null) {
-                return product.getApplication();
-            } else {
-                String[] args = Platform.getCommandLineArgs();
-                for (int i = 0; i < args.length; i++) {
-                    if ("-application".equals(args[i])) {
-                        if (args.length > (i + 1)) {
-                            return args[i + 1];
-                        } else {
-                            return "<unknown>";
-                        }
-                    }
+            final var info = EnvironmentInfoGetter.get();
+            if (info != null) {
+                // First, query the application name (if set). Then, use
+                // the product name as fallback, if application=null (e.g. in SDK).
+                final var application = info.getProperty("eclipse.application");
+                if (application != null) {
+                    return application;
                 }
-                return "<unknown>";
+                // Previously, we used to check the product first, but starting an
+                // executor with `./knime -application ...KNIME_REMOTE_APPLICATION`
+                // would have the product and the application set, masking the name.
+                final var product = info.getProperty("eclipse.product");
+                if (product != null) {
+                    return product;
+                }
             }
+            return "<unknown>";
         }
     }
 }
