@@ -67,7 +67,6 @@ import org.eclipse.osgi.service.environment.EnvironmentInfo;
 import org.knime.core.node.NodeLogger;
 import org.knime.core.util.EclipseUtil;
 import org.osgi.framework.Bundle;
-import org.osgi.framework.BundleContext;
 import org.osgi.framework.FrameworkUtil;
 
 /**
@@ -102,18 +101,15 @@ public final class OSGIHelper {
     private static final Pattern KNIME_PATTERN = Pattern.compile("^(?:org|com)\\.knime\\..+");
 
     /** This comparator sorts all KNIME features to the front. */
-    private static final Comparator<IInstallableUnit> FEATURE_NAME_COMPARATOR = new Comparator<IInstallableUnit>() {
-        @Override
-        public int compare(final IInstallableUnit o1, final IInstallableUnit o2) {
-            boolean isKNIMEO1 = KNIME_PATTERN.matcher(o1.getId()).matches();
-            boolean isKNIMEO2 = KNIME_PATTERN.matcher(o2.getId()).matches();
-            if (isKNIMEO1 && !isKNIMEO2) {
-                return -1;
-            } else if (!isKNIMEO1 && isKNIMEO2) {
-                return 1;
-            } else {
-                return o1.getId().compareTo(o2.getId());
-            }
+    private static final Comparator<IInstallableUnit> FEATURE_NAME_COMPARATOR = (o1, o2) -> { // NOSONAR
+        boolean isKNIMEO1 = KNIME_PATTERN.matcher(o1.getId()).matches();
+        boolean isKNIMEO2 = KNIME_PATTERN.matcher(o2.getId()).matches();
+        if (isKNIMEO1 && !isKNIMEO2) {
+            return -1;
+        } else if (!isKNIMEO1 && isKNIMEO2) {
+            return 1;
+        } else {
+            return o1.getId().compareTo(o2.getId());
         }
     };
 
@@ -145,11 +141,9 @@ public final class OSGIHelper {
                 }
 
                 for (IRequirement r : unit.getRequirements()) {
-                    if (r instanceof IRequiredCapability) {
-                        if (((IRequiredCapability)r).getName().equals(bundle.getSymbolicName())) {
-                            bundleToFeatureMap.putIfAbsent(bundle, unit);
-                            return Optional.of(unit);
-                        }
+                    if (r instanceof IRequiredCapability irc && irc.getName().equals(bundle.getSymbolicName())) {
+                        bundleToFeatureMap.putIfAbsent(bundle, unit);
+                        return Optional.of(unit);
                     }
                 }
             }
@@ -158,14 +152,14 @@ public final class OSGIHelper {
         return Optional.empty();
     }
 
-    private synchronized static IProfile getP2Profile() {
+    private static synchronized IProfile getP2Profile() {
         if (EclipseUtil.isRunFromSDK()) {
             return null; // when started from the SDK there is no installation profile
         }
 
         if (p2Profile == null) {
-            BundleContext ctx = FrameworkUtil.getBundle(OSGIHelper.class).getBundleContext();
-            IProvisioningAgent agent = ServiceHelper.getService(ctx, IProvisioningAgent.class);
+            final var ctx = FrameworkUtil.getBundle(OSGIHelper.class).getBundleContext();
+            final var agent = ServiceHelper.getService(ctx, IProvisioningAgent.class);
 
             if (agent == null) {
                 NodeLogger.getLogger(OSGIHelper.class).debug("Strange, I couldn't get a service reference for "
@@ -225,7 +219,7 @@ public final class OSGIHelper {
         try {
             Class.forName("org.osgi.framework.FrameworkUtil");
             return true;
-        } catch (ClassNotFoundException e) {
+        } catch (ClassNotFoundException e) { // NOSONAR
             return false;
         }
     }
@@ -234,7 +228,7 @@ public final class OSGIHelper {
         try {
             Class.forName("org.eclipse.core.runtime.Platform");
             return true;
-        } catch (ClassNotFoundException e) {
+        } catch (ClassNotFoundException e) { // NOSONAR
             return false;
         }
     }
