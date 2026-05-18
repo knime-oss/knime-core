@@ -54,7 +54,6 @@ import java.util.regex.Pattern;
 
 import org.eclipse.core.runtime.IProduct;
 import org.eclipse.core.runtime.Platform;
-import org.eclipse.equinox.internal.app.CommandLineArgs;
 import org.eclipse.equinox.internal.p2.core.helpers.ServiceHelper;
 import org.eclipse.equinox.internal.p2.metadata.IRequiredCapability;
 import org.eclipse.equinox.p2.core.IProvisioningAgent;
@@ -250,7 +249,7 @@ public final class OSGIHelper {
             if (product != null) {
                 return product.getApplication();
             } else {
-                String[] args = CommandLineArgs.getAllArgs();
+                String[] args = Platform.getCommandLineArgs();
                 for (int i = 0; i < args.length; i++) {
                     if ("-application".equals(args[i])) {
                         if (args.length > (i + 1)) {
