@@ -123,6 +123,7 @@ import org.knime.core.node.wizard.WizardNode;
 import org.knime.core.node.wizard.WizardNodeFactoryExtension;
 import org.knime.core.node.workflow.CredentialsProvider;
 import org.knime.core.node.workflow.ExecutionEnvironment;
+import org.knime.core.node.workflow.FailingNodeDetails;
 import org.knime.core.node.workflow.FlowLoopContext;
 import org.knime.core.node.workflow.FlowObjectStack;
 import org.knime.core.node.workflow.FlowScopeContext;
@@ -1053,22 +1054,23 @@ public final class Node {
                         Arrays.fill(outs, InactiveBranchPortObject.INSTANCE);
                         setOutPortObjects(outs, false, false);
                         createMessageAwareErrorAndNotify("Execution failed in Try-Catch block", th);
-                        // and store information catch-node can report it
+                        // and store information catch-node can report it. `details` is left null when the throwable
+                        // is not a MessageAwareException — that way the JSON consumer can distinguish "rich issue
+                        // available" from "only a bare message available".
                         final var rawIssue = ClassUtils.castOptional(MessageAwareException.class, th) //
-                            .map(mae -> mae.getKNIMEMessage().toLogPrintable()) //
-                            .orElseGet(th::getMessage);
-                        // Prepend the node's path (id) and name so FailingNodeDetails is consistent with
-                        // the component case and always richer than FailingNodeMessage, e.g.
-                        // "3:5:0:2 CSV Writer "
-                        final var nodeIdStr = NodeContext.getContextOptional() //
+                            .map(MessageAwareException::getKNIMEMessage) //
+                            .map(Message::toLogPrintable) //
+                            .orElse(null);
+                        final var nodeId = NodeContext.getContextOptional() //
                             .map(NodeContext::getNodeContainer) //
-                            .map(nc -> nc.getID().toString() + " ") //
+                            .map(nc -> FailingNodeDetails.stripRoot(nc.getParent().getProjectWFM().getID(), nc.getID())) //
                             .orElse("");
-                        final var details = nodeIdStr + getName() + ": " + rawIssue;
+                        final var failingNodeDetails = FailingNodeDetails.leaf(nodeId,
+                            FailingNodeDetails.TYPE_NATIVE_NODE, getName(), th.getMessage(), rawIssue);
                         final var stacktrace = new StringWriter();
                         th.printStackTrace(new PrintWriter(stacktrace));
-                        tcslc.setErrorToFlowObjectStack(getName(), th.getMessage(), details, stacktrace.toString(),
-                            getNodeModel().getOutgoingFlowObjectStack());
+                        tcslc.setErrorToFlowObjectStack(getName(), th.getMessage(), failingNodeDetails,
+                            stacktrace.toString(), getNodeModel().getOutgoingFlowObjectStack());
                         return true;
                     }
                 }

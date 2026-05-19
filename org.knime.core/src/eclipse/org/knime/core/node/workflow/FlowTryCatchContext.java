@@ -45,7 +45,7 @@
  */
 package org.knime.core.node.workflow;
 
-import java.util.Objects;
+import java.util.Optional;
 
 import org.knime.core.node.util.CheckUtils;
 
@@ -84,51 +84,35 @@ public final class FlowTryCatchContext extends FlowScopeContext {
     private boolean m_errorCaught;
     private String m_node;
     private String m_reason;
-    private String m_details;
+    private FailingNodeDetails m_failingNodeDetails;
     private String m_stacktrace;
-
-    /** Store information about an error that was caught.
-     * @param node
-     * @param reason
-     * @param details
-     * @param stacktrace
-     * @since 5.4
-     */
-    public void setError(final String node, final String reason, final String details, final String stacktrace) {
-        m_errorCaught = true;
-        m_node = CheckUtils.checkArgumentNotNull(node);
-        m_reason = CheckUtils.checkArgumentNotNull(reason);
-        m_details = CheckUtils.checkArgumentNotNull(details);
-        // stacktrace can be null
-        m_stacktrace = stacktrace;
-    }
 
     /**
      * Convenience method that ensures consistency between this {@link FlowTryCatchContext} and the
      * given per-node {@link FlowObjectStack} by passing the same arguments.
-     * <p>
-     * Uses {@link #setError(String, String, String, String)} internally.
-     * </p>
      *
      * @param node the node name
      * @param reason the error reason
-     * @param details more error details than the short reason
+     * @param failingNodeDetails structured failing-node tree
      * @param stacktrace nullable (thus optional) current stacktrace
      * @param fos the corresponding flow object stack
-     * @since 5.4
+     * @since 5.12
      */
-    public void setErrorToFlowObjectStack(final String node, final String reason, final String details,
-        final String stacktrace, final FlowObjectStack fos) {
-        final var nonNullDetails = Objects.requireNonNullElse(details, reason);
-
+    public void setErrorToFlowObjectStack(final String node, final String reason,
+        final FailingNodeDetails failingNodeDetails, final String stacktrace, final FlowObjectStack fos) {
         // (1) Set to `FlowTryCatchContext`.
-        setError(node, reason, nonNullDetails, stacktrace);
+        m_errorCaught = true;
+        m_node = CheckUtils.checkArgumentNotNull(node);
+        m_reason = CheckUtils.checkArgumentNotNull(reason);
+        m_failingNodeDetails = CheckUtils.checkArgumentNotNull(failingNodeDetails);
+        // stacktrace can be null
+        m_stacktrace = stacktrace;
 
-        // (2) Set to `FlowObjectStack`.
+        // (2) Set to `FlowObjectStack` — wire format stays a single String containing the indented text.
         fos.push(new FlowVariable(ERROR_FLAG, 1));
         fos.push(new FlowVariable(ERROR_NODE, node));
         fos.push(new FlowVariable(ERROR_REASON, reason));
-        fos.push(new FlowVariable(ERROR_DETAILS, nonNullDetails));
+        fos.push(new FlowVariable(ERROR_DETAILS, failingNodeDetails.toText()));
         if (stacktrace != null) {
             fos.push(new FlowVariable(ERROR_STACKTRACE, stacktrace));
         }
@@ -159,11 +143,19 @@ public final class FlowTryCatchContext extends FlowScopeContext {
     }
 
     /**
-     * @return details
+     * @return the structured failing-node tree, if an error was caught
+     * @since 5.12
+     */
+    public Optional<FailingNodeDetails> getFailingNodeDetails() {
+        return Optional.ofNullable(m_failingNodeDetails);
+    }
+
+    /**
+     * @return details (legacy indented-text form of {@link #getFailingNodeDetails()})
      * @since 5.4
      */
     public String getDetails() {
-        return m_details;
+        return m_failingNodeDetails == null ? null : m_failingNodeDetails.toText();
     }
 
     /**
