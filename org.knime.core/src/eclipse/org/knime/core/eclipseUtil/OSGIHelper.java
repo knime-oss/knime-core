@@ -66,6 +66,7 @@ import org.eclipse.equinox.p2.query.QueryUtil;
 import org.eclipse.osgi.service.environment.EnvironmentInfo;
 import org.knime.core.node.NodeLogger;
 import org.knime.core.util.EclipseUtil;
+import org.knime.core.util.Pair;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.FrameworkUtil;
 
@@ -239,8 +240,35 @@ public final class OSGIHelper {
         }
     }
 
-    private static class EnvironmentInfoGetter {
-        public static EnvironmentInfo get() {
+    private static class ProductNameGetter {
+        public static String get() {
+            final var tuple = getApplicationProductTuple();
+            if (tuple != null) {
+                // First, query the application name (if set). Then, use
+                // the product name as fallback, if application=null (e.g. in SDK).
+                final var application = tuple.getFirst();
+                if (application != null) {
+                    return application;
+                }
+                // Previously, we used to check the product first, but starting an
+                // executor with `./knime -application ...KNIME_REMOTE_APPLICATION`
+                // would have the product and the application set, masking the name.
+                final var product = tuple.getSecond();
+                if (product != null) {
+                    return product;
+                }
+            }
+            return "<unknown>";
+        }
+
+        /**
+         * Queries application name (from `-application` argument) and product name
+         * (see also {@link Platform#getProduct()}) from the OSGi-context.
+         *
+         * @return tuple of two, application name and product name
+         */
+        private static Pair<String, String> getApplicationProductTuple() {
+            // We check above that we're in an OSGi-context, so bundle is non-null.
             final var bc = BundleGetter.get(OSGIHelper.class).getBundleContext();
             if (bc == null) {
                 return null;
@@ -253,30 +281,13 @@ public final class OSGIHelper {
             if (info == null) {
                 return null;
             }
+            final var tuple = Pair.create( //
+                info.getProperty("eclipse.application"), //
+                info.getProperty("eclipse.product") //
+            );
+            // Cleanup service (decrements ref-count), can discard info object now.
             bc.ungetService(ref);
-            return info;
-        }
-    }
-
-    private static class ProductNameGetter {
-        public static String get() {
-            final var info = EnvironmentInfoGetter.get();
-            if (info != null) {
-                // First, query the application name (if set). Then, use
-                // the product name as fallback, if application=null (e.g. in SDK).
-                final var application = info.getProperty("eclipse.application");
-                if (application != null) {
-                    return application;
-                }
-                // Previously, we used to check the product first, but starting an
-                // executor with `./knime -application ...KNIME_REMOTE_APPLICATION`
-                // would have the product and the application set, masking the name.
-                final var product = info.getProperty("eclipse.product");
-                if (product != null) {
-                    return product;
-                }
-            }
-            return "<unknown>";
+            return tuple;
         }
     }
 }
