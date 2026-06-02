@@ -65,13 +65,16 @@ import org.osgi.util.tracker.ServiceTrackerCustomizer;
  * The intent is the install a suppressing measure for the {@link org.eclipse.ui.internal.net.auth.NetAuthenticator}
  * since it automatically displays UI popups to the user when authentication failed. The installation happens in the
  * {@link CorePlugin} via a listener on this proxy service initialization.
+ * </p>
+ * In addition, {@link #ensureCleanedUp()} can be called in order to remove / uninitialize all proxy-supporting
+ * functionality and logic, that has been installed after {@link #ensureInitialized()}.
  *
  * @author Leon Wenzler, KNIME GmbH, Konstanz, Germany
- * @since 5.3
+ * @since 5.12
  */
-public class EclipseProxyServiceInitializer implements IEarlyStartup {
+public final class EclipseProxySupportManager implements IEarlyStartup {
 
-    private static final NodeLogger LOGGER = NodeLogger.getLogger(EclipseProxyServiceInitializer.class);
+    private static final NodeLogger LOGGER = NodeLogger.getLogger(EclipseProxySupportManager.class);
 
     private static final String PROXY_SERVICE_NAME = "org.eclipse.core.net.proxy.IProxyService";
 
@@ -98,6 +101,21 @@ public class EclipseProxyServiceInitializer implements IEarlyStartup {
             tracker.close();
             tracker = null;
         }
+    }
+
+    private static synchronized boolean runUninstallation() {
+        if (isInstalledGlobally) {
+            // Lastly, call back to remove everything.
+            DelegatingAuthenticator.uninstallAuthenticators();
+            ProxySelectorAdapter.uninstallProxySelector();
+            NativeProxyProviderWrapper.uninstallNativeWrapper();
+            NonProxiedHostsChangeListener.uninstallChangeListener();
+            isInstalledGlobally = false;
+
+            LOGGER.debug("Uninstalled proxy support.");
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -137,6 +155,10 @@ public class EclipseProxyServiceInitializer implements IEarlyStartup {
             public void removedService(final ServiceReference<IProxyService> reference, //
                 final IProxyService service) {
                 context.ungetService(reference);
+                // Deliberately not calling `ensureCleanedUp` here, as each untracking of the service
+                // (e.g. also above in `tracker#close`) will invoke this method. Additionally, not
+                // registering it as `org.knime.product.rcp.shutdown.PreShutdown` hook -- we need it
+                // to be cleaned up *later* when the OSGi bundles are unloaded.
             }
         });
         tracker.open();
@@ -161,5 +183,14 @@ public class EclipseProxyServiceInitializer implements IEarlyStartup {
         // (2) Initialize Eclipse proxy service (using the above-set listeners and properties).
         LOGGER.debug("(2/3) Initializing OSGi service '%s'...".formatted(PROXY_SERVICE_NAME));
         ensureInitialized();
+    }
+
+    /**
+     * Ensures that Eclipse's proxy service is clean up, by running uninstallation - if necessary.
+     */
+    public static void ensureCleanedUp() {
+        if (runUninstallation()) {
+            LOGGER.debug("Cleaned up proxy support installed by '%s'.".formatted(OSGIHelper.getApplicationName()));
+        }
     }
 }

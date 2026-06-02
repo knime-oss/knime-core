@@ -61,7 +61,7 @@ import org.apache.logging.log4j.util.ProviderUtil;
 import org.eclipse.core.runtime.Platform;
 import org.knime.core.customization.APCustomizationProviderService;
 import org.knime.core.customization.APCustomizationProviderServiceImpl;
-import org.knime.core.eclipseUtil.EclipseProxyServiceInitializer;
+import org.knime.core.eclipseUtil.EclipseProxySupportManager;
 import org.knime.core.monitor.ApplicationHealth;
 import org.knime.core.node.port.report.IReportService;
 import org.knime.core.util.IEarlyStartup;
@@ -175,7 +175,7 @@ public class CorePlugin implements BundleActivator {
 
         /* Listening on the proxy service initialization, we can install multiple proxy-supporting services.
          * Needs to happen early to avoid interference with org.apache.cxf.transport.http.ReferencingAuthenticator. */
-        EclipseProxyServiceInitializer.startListening(context);
+        EclipseProxySupportManager.startListening(context);
 
         m_applicationHealth = new ApplicationHealth();
     }
@@ -202,6 +202,7 @@ public class CorePlugin implements BundleActivator {
         m_customizationServiceRegistration = null;
         m_applicationHealth.close();
         m_applicationHealth = null;
+        EclipseProxySupportManager.ensureCleanedUp();
         instance = null;
     }
 

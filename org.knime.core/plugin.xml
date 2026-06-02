@@ -814,12 +814,12 @@
       
       <!-- 
           Needs to be collected/run after KNIMELogger$EarlyStartupInitializer, see comments in PR of AP-22604:
-          EclipseProxyServiceInitializer which makes use of ACL (in knime-shared) is after the 
+          EclipseProxySupportManager which makes use of ACL (in knime-shared) is after the 
           KNIMELogger$EarlyStartupInitializer which initializes the logging setup (incl. making the ACL “bridge“ work). 
       -->
       <provider
             startupStage="AFTER_PROFILES_SET"
-            class="org.knime.core.eclipseUtil.EclipseProxyServiceInitializer">
+            class="org.knime.core.eclipseUtil.EclipseProxySupportManager">
       </provider>
       <provider
             startupStage="AFTER_PROFILES_SET"

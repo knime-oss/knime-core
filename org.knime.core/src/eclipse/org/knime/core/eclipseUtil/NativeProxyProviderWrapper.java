@@ -79,7 +79,7 @@ import org.knime.core.util.proxy.ProxyProtocol;
  * @since 5.4
  */
 @SuppressWarnings("restriction")
-public final class NativeProxyProviderWrapper extends AbstractProxyProvider {
+final class NativeProxyProviderWrapper extends AbstractProxyProvider {
 
     private static final NodeLogger LOGGER = NodeLogger.getLogger(NativeProxyProviderWrapper.class);
 
@@ -89,6 +89,8 @@ public final class NativeProxyProviderWrapper extends AbstractProxyProvider {
      * Flag indicating whether {@link #installNativeWrapper()} has already been invoked.
      */
     private static boolean isInstalledGlobally;
+
+    private static Object previousNativeProvider;
 
     private final PublicProxyProvider m_wrappedProvider;
 
@@ -175,20 +177,41 @@ public final class NativeProxyProviderWrapper extends AbstractProxyProvider {
      * native proxy provider which is used as fallback (the wrapped instance).
      *
      * @noreference This method is not intended to be referenced by clients.
-     * @since 5.4
      */
-    public static synchronized void installNativeWrapper() {
+    static synchronized void installNativeWrapper() {
         if (isInstalledGlobally) {
             return;
         }
         try {
             if (ProxyManager.getProxyManager() instanceof ProxyManager manager) {
                 final var wrapped = createWrappedProvider(manager);
+                previousNativeProvider = getFieldReflective(manager, "nativeProxyProvider");
                 setFieldReflective(manager, "nativeProxyProvider", new NativeProxyProviderWrapper(wrapped));
                 isInstalledGlobally = true;
             }
         } catch (InvocationTargetException e) {
             LOGGER.error("Could not install native proxy provider wrapper", e);
+        }
+    }
+
+    /**
+     * Switches back to the previous, native (OS-specific) {@link AbstractProxyProvider}.
+     * Immediately stops our ability to apply proxy environment variables.
+     *
+     * @noreference This method is not intended to be referenced by clients.
+     */
+    static synchronized void uninstallNativeWrapper() {
+        if (!isInstalledGlobally) {
+            return;
+        }
+        try {
+            if (ProxyManager.getProxyManager() instanceof ProxyManager manager) {
+                setFieldReflective(manager, "nativeProxyProvider", previousNativeProvider);
+                previousNativeProvider = null;
+                isInstalledGlobally = false;
+            }
+        } catch (InvocationTargetException e) {
+            LOGGER.error("Could not uninstall native proxy provider wrapper", e);
         }
     }
 
@@ -227,6 +250,22 @@ public final class NativeProxyProviderWrapper extends AbstractProxyProvider {
                 return proxyManager.getNativeNonProxiedHosts();
             }
         };
+    }
+
+    private static Object getFieldReflective(final Object obj, final String name) throws InvocationTargetException {
+        final var clazz = obj.getClass();
+        try {
+            final var field = clazz.getDeclaredField(name);
+            field.setAccessible(true); // NOSONAR
+            final var value = field.get(obj); // NOSONAR
+            LOGGER.debug(() -> String.format("Forcibly got field \"%s\" in class \"%s\" via reflection", //
+                name, clazz));
+            return value;
+        } catch (NoSuchFieldException | SecurityException | IllegalArgumentException | IllegalAccessException e) {
+            throw new InvocationTargetException(e,
+                "Forcibly getting field \"%s\" in class \"%s\" ".formatted(name, clazz)
+                    + "failed during installation of native proxy provider wrapper");
+        }
     }
 
     private static void setFieldReflective(final Object obj, final String name, final Object value)

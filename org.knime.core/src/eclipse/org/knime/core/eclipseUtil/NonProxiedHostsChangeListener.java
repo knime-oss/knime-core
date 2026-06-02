@@ -81,6 +81,8 @@ final class NonProxiedHostsChangeListener implements IProxyChangeListener {
      */
     private static boolean isInstalledGlobally;
 
+    private static IProxyChangeListener currentChangeListener;
+
     /**
      * Default, private constructor (only called to instantiate listener).
      */
@@ -109,10 +111,31 @@ final class NonProxiedHostsChangeListener implements IProxyChangeListener {
         }
         final var service = ProxyManager.getProxyManager();
         if (service instanceof ProxyManager manager) {
-            manager.addProxyChangeListener(new NonProxiedHostsChangeListener(manager));
+            currentChangeListener = new NonProxiedHostsChangeListener(manager);
+            manager.addProxyChangeListener(currentChangeListener);
             isInstalledGlobally = true;
         } else {
             LOGGER.error(String.format("Could not install non-proxied-hosts change listener, " //
+                + "could not retrieve the %s instance: %s", ProxyManager.class, service));
+        }
+    }
+
+    /**
+     * Removes this {@link IProxyChangeListener}, stopping the compatibility layer immediately.
+     *
+     * @noreference This method is not intended to be referenced by clients.
+     */
+    static synchronized void uninstallChangeListener() {
+        if (!isInstalledGlobally) {
+            return;
+        }
+        final var service = ProxyManager.getProxyManager();
+        if (service instanceof ProxyManager manager) {
+            manager.removeProxyChangeListener(currentChangeListener);
+            currentChangeListener = null;
+            isInstalledGlobally = false;
+        } else {
+            LOGGER.error(String.format("Could not uninstall non-proxied-hosts change listener, " //
                 + "could not retrieve the %s instance: %s", ProxyManager.class, service));
         }
     }
