@@ -43,7 +43,7 @@
  * -------------------------------------------------------------------
  *
  */
-package org.knime.core.eclipseUtil;
+package org.knime.core.eclipseUtil; // NOSONAR
 
 import java.util.Arrays;
 import java.util.Comparator;
@@ -84,6 +84,11 @@ public final class OSGIHelper {
     private static Map<Bundle, IInstallableUnit> bundleToFeatureMap = new HashMap<>();
 
     private static IProfile p2Profile;
+
+    /**
+     * Hides the constructor, only contains static utilities.
+     */
+    private OSGIHelper() {}
 
     /**
      * Returns the bundle that contains the given class.

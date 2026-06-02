@@ -46,7 +46,7 @@
  * History
  *   Jan 30, 2026 (lw): created
  */
-package org.knime.core.eclipseUtil;
+package org.knime.core.eclipseUtil; // NOSONAR
 
 import java.util.Arrays;
 

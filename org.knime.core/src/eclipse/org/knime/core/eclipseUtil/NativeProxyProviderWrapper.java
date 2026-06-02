@@ -46,7 +46,7 @@
  * History
  *   Aug 27, 2024 (lw): created
  */
-package org.knime.core.eclipseUtil;
+package org.knime.core.eclipseUtil; // NOSONAR
 
 import java.lang.reflect.InvocationTargetException;
 import java.net.URI;

@@ -46,7 +46,7 @@
  * History
  *   Dec 19, 2023 (lw): created
  */
-package org.knime.core.eclipseUtil;
+package org.knime.core.eclipseUtil; // NOSONAR
 
 import org.eclipse.core.net.proxy.IProxyService;
 import org.knime.core.internal.CorePlugin;

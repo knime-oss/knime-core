@@ -44,7 +44,7 @@
  *
  * Created on 31.03.2014 by thor
  */
-package org.knime.core.eclipseUtil;
+package org.knime.core.eclipseUtil; // NOSONAR
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -78,7 +78,7 @@ import org.knime.core.util.proxy.URLConnectionFactory;
  * @author Thorsten Meinl, KNIME AG, Zurich, Switzerland
  * @since 3.2
  */
-public class UpdateChecker {
+public final class UpdateChecker {
     private static final int URL_INDEX = 0;
 
     private static final int OS_INDEX = 1;
@@ -159,9 +159,10 @@ public class UpdateChecker {
         }
     }
 
-    private UpdateChecker() {
-
-    }
+    /**
+     * Hides the constructor, only contains static utilities.
+     */
+    private UpdateChecker() {}
 
     /**
      * Checks the given existing update site if it contains the newRelease.txt and returns the new release information.
