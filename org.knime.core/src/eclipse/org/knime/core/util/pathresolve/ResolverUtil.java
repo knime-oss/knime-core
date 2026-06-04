@@ -382,6 +382,31 @@ public final class ResolverUtil {
     }
 
     /**
+     * Lists the direct children of a folder referenced by a KNIME URL.
+     *
+     * @param url KNIME URL referencing the folder (may be relative)
+     * @param monitor progress monitor for cancellation
+     * @return the direct children of the folder
+     * @throws IOException if the URL could not be resolved to a mount point service, or if listing failed
+     * @since 5.12
+     */
+    public static List<ItemInfo> listFolderContents(final URL url, final IProgressMonitor monitor) throws IOException {
+        final var absoluteUrl = ExplorerURLStreamHandler.resolveKNIMEURLToAbsolute(url);
+        if (absoluteUrl.isPresent()) {
+            try {
+                final var absoluteUri = absoluteUrl.get().toURI();
+                final var mpUrlService = ResolverUtil.getURLService(absoluteUri);
+                if (mpUrlService.isPresent()) {
+                    return mpUrlService.get().listFolderContents(absoluteUri, monitor);
+                }
+            } catch (URISyntaxException ex) {
+                throw new IOException(ex.getMessage(), ex);
+            }
+        }
+        throw new IOException("No mount point service available to list: " + url);
+    }
+
+    /**
      * Requests the catalog path and ID of the given URL if it references an item in a Hub catalog.
      *
      * @param url KNIME URL to translate

@@ -50,6 +50,7 @@ package org.knime.core.workbench.mountpoint.contribution;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -57,7 +58,9 @@ import java.io.OutputStream;
 import java.net.MalformedURLException;
 import java.net.URISyntaxException;
 import java.net.URL;
+import java.nio.file.NotDirectoryException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
@@ -164,6 +167,29 @@ public abstract class LocalDirURLMountPointService implements MountPointURLServi
 
         final var size = localFile.isFile() ? OptionalLong.of(localFile.length()) : OptionalLong.empty();
         return Optional.of(new ItemInfo(m_mountId, path, Optional.empty(), Optional.empty(), size, localFile.isDirectory()));
+    }
+
+    @Override
+    public List<ItemInfo> listFolderContents(final IPath path, final ItemVersion version,
+        final IProgressMonitor monitor) throws IOException {
+        final var dir = toLocalOrTempFile(path, version, monitor);
+        if (!dir.exists()) {
+            throw new FileNotFoundException("Folder does not exist: " + path);
+        }
+        if (!dir.isDirectory()) {
+            throw new NotDirectoryException(dir.toString());
+        }
+        final var children = dir.listFiles();
+        if (children == null) {
+            throw new IOException("Could not list folder: " + path);
+        }
+        final var result = new ArrayList<ItemInfo>(children.length);
+        for (final var child : children) {
+            final var size = child.isFile() ? OptionalLong.of(child.length()) : OptionalLong.empty();
+            result.add(new ItemInfo(m_mountId, path.append(child.getName()), Optional.empty(), Optional.empty(),
+                size, child.isDirectory()));
+        }
+        return result;
     }
 
     @Override

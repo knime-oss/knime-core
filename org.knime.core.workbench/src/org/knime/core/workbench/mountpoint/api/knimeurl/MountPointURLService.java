@@ -209,6 +209,44 @@ public interface MountPointURLService extends MountPointProvider {
     Optional<ItemInfo> fetchItemInfo(IPath path, ItemVersion version, IProgressMonitor monitor) throws IOException;
 
     /**
+     * Lists the direct children of a folder.
+     *
+     * @param uri absolute KNIME URL identifying the folder
+     * @param monitor a progress monitor to report progress, may be {@code null}
+     * @return the direct children of the folder
+     * @throws IOException if the folder can't be listed (target missing, not a folder, network or permission error)
+     * @throws UnsupportedOperationException if this service does not support folder listing
+     * @since 5.12
+     */
+    default List<ItemInfo> listFolderContents(final URI uri, final IProgressMonitor monitor) throws IOException {
+        final var path = IPath.forPosix(StringUtils.firstNonBlank(uri.getPath(), "/"));
+        final var itemVersion = new URIBuilder(uri).getQueryParams().stream() //
+            .filter(nv -> "version".equals(nv.getName())) //
+            .map(NameValuePair::getValue) //
+            .map(ItemVersion::convertToItemVersion) //
+            .findFirst() //
+            .orElse(null);
+        return listFolderContents(path, itemVersion, monitor);
+    }
+
+    /**
+     * Lists the direct children of a folder. Folders are not versioned, so {@code version} only serves to locate the
+     * folder itself (e.g. inside a versioned space) and is never carried over to the returned children.
+     *
+     * @param path the path relative to the mount point root, not {@code null}
+     * @param version the version used to locate the folder, possibly {@code null} if "latest" or not applicable
+     * @param monitor a progress monitor to report progress, may be {@code null}
+     * @return the direct children of the folder
+     * @throws IOException if the folder can't be listed (target missing, not a folder, network or permission error)
+     * @throws UnsupportedOperationException if this service does not support folder listing
+     * @since 5.12
+     */
+    default List<ItemInfo> listFolderContents(final IPath path, final ItemVersion version,
+        final IProgressMonitor monitor) throws IOException {
+        throw new UnsupportedOperationException("Folder listing is not supported by this mount point");
+    }
+
+    /**
      * Creates a {@link MountPointURLService} for the executor described by the given executor and location info if possible.
      *
      * @param execInfo executor info

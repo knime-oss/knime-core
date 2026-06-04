@@ -99,6 +99,9 @@ import javax.swing.filechooser.FileSystemView;
 
 import org.apache.commons.io.output.NullOutputStream;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.hc.core5.net.URIBuilder;
+import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.core.runtime.Platform;
 import org.knime.core.node.CanceledExecutionException;
 import org.knime.core.node.ExecutionMonitor;
@@ -109,9 +112,11 @@ import org.knime.core.node.util.CheckUtils;
 import org.knime.core.node.workflow.NodeContext;
 import org.knime.core.node.workflow.WorkflowContext;
 import org.knime.core.node.workflow.WorkflowManager;
+import org.knime.core.util.KnimeUrlType;
 import org.knime.core.util.exception.ResourceAccessException;
 import org.knime.core.util.pathresolve.ResolverUtil;
 import org.knime.core.util.proxy.URLConnectionFactory;
+import org.knime.core.workbench.mountpoint.api.knimeurl.MountPointURLService;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.FrameworkUtil;
 import org.osgi.framework.ServiceReference;
@@ -1693,6 +1698,10 @@ public final class FileUtil {
      * @throws URISyntaxException if the passed URL does not conform with RFC2396 for URIs
      * @throws IllegalStateException if {@link NodeContext} or {@link WorkflowContext} are null.
      * @since 3.4
+     * @implNote A {@code knime} URL that resolves to a mountpoint-absolute location (e.g. a workflow-relative URL
+     *           pointing outside the workflow when the workflow lives on a KNIME Hub or Server) is listed via the
+     *           mount point URL service ({@link ResolverUtil#listFolderContents(URL, IProgressMonitor)}), which works
+     *           for remote mount points as well.
      */
     public static List<URL> listFiles(final URL url, final Predicate<URL> filter, final boolean recursive)
         throws IOException, URISyntaxException {
@@ -1723,13 +1732,55 @@ public final class FileUtil {
                     LOGGER.warn("No service registered for listing files in '" + url + "'");
                 }
                 return files;
-            } else {
-                CheckUtils.checkArgumentNotNull(FileUtil.resolveToPath(url),
-                    "Only relative knime URLs are supported: \"%s\"", url);
+            } else if (FileUtil.resolveToPath(url) != null) {
+                // local file system (workflow contents or a local mount point)
                 return listLocalDirectory(url, filter, recursive);
+            } else {
+                // mountpoint-absolute knime URL (e.g. on a Hub/Server): list via the mount point URL service
+                return listKnimeUrlDirectory(url, filter, recursive);
             }
         } else {
             throw new IllegalArgumentException(url.getProtocol() + "-URLs cannot be listed");
+        }
+    }
+
+    /**
+     * Lists a {@code knime} directory URL that resolves to a mountpoint-absolute location (local or remote) by
+     * delegating to the mount point URL service.
+     */
+    private static List<URL> listKnimeUrlDirectory(final URL url, final Predicate<URL> filter, final boolean recursive)
+        throws IOException {
+        // throws if no mount point service can resolve the URL (e.g. an unsupported relative knime URL)
+        final List<MountPointURLService.ItemInfo> children =
+            ResolverUtil.listFolderContents(url, new NullProgressMonitor());
+
+        final List<URL> res = new ArrayList<>();
+        for (final var child : children) {
+            if (Thread.currentThread().isInterrupted()) {
+                throw new IOException("Interrupted by user");
+            }
+            // folders are not versioned, so the child URL never carries a version query parameter
+            final URL childUrl = toChildKnimeUrl(child);
+            if (child.isFolder()) {
+                if (recursive) {
+                    res.addAll(listKnimeUrlDirectory(childUrl, filter, recursive));
+                }
+            } else if (filter.test(childUrl)) {
+                res.add(childUrl);
+            }
+        }
+        return res;
+    }
+
+    private static URL toChildKnimeUrl(final MountPointURLService.ItemInfo child) throws IOException {
+        final var builder = new URIBuilder() //
+            .setScheme(KnimeUrlType.SCHEME) //
+            .setHost(child.mountId()) //
+            .setPathSegments(child.path().makeRelative().segments());
+        try {
+            return builder.build().toURL();
+        } catch (URISyntaxException | MalformedURLException e) {
+            throw new IOException("Cannot build child URL for \"" + child.path() + "\"", e);
         }
     }
 
