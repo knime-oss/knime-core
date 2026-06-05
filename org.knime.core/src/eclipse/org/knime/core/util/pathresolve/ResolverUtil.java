@@ -401,6 +401,8 @@ public final class ResolverUtil {
                 }
             } catch (URISyntaxException ex) {
                 throw new IOException(ex.getMessage(), ex);
+            } catch (UnsupportedOperationException ex) {
+                throw new IOException("Folder listing is not supported for: " + url, ex);
             }
         }
         throw new IOException("No mount point service available to list: " + url);

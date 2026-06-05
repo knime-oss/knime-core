@@ -100,7 +100,6 @@ import javax.swing.filechooser.FileSystemView;
 import org.apache.commons.io.output.NullOutputStream;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.hc.core5.net.URIBuilder;
-import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.core.runtime.Platform;
 import org.knime.core.node.CanceledExecutionException;
@@ -1700,7 +1699,7 @@ public final class FileUtil {
      * @since 3.4
      * @implNote A {@code knime} URL that resolves to a mountpoint-absolute location (e.g. a workflow-relative URL
      *           pointing outside the workflow when the workflow lives on a KNIME Hub or Server) is listed via the
-     *           mount point URL service ({@link ResolverUtil#listFolderContents(URL, IProgressMonitor)}), which works
+     *           mount point URL service ({@link ResolverUtil#listFolderContents(URL, org.eclipse.core.runtime.IProgressMonitor)}), which works
      *           for remote mount points as well.
      */
     public static List<URL> listFiles(final URL url, final Predicate<URL> filter, final boolean recursive)
