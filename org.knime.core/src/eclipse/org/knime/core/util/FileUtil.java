@@ -1705,7 +1705,7 @@ public final class FileUtil {
     public static List<URL> listFiles(final URL url, final Predicate<URL> filter, final boolean recursive)
         throws IOException, URISyntaxException {
         if ("file".equalsIgnoreCase(url.getProtocol())) {
-            return listLocalDirectory(url, filter, recursive);
+            return listLocalDirectory(Path.of(url.toURI()), filter, recursive);
         } else if ("knime".equalsIgnoreCase(url.getProtocol())) {
             WorkflowContext workflowContext = CheckUtils.checkArgumentNotNull(
                 CheckUtils.checkArgumentNotNull(
@@ -1731,10 +1731,12 @@ public final class FileUtil {
                     LOGGER.warn("No service registered for listing files in '" + url + "'");
                 }
                 return files;
-            } else if (FileUtil.resolveToPath(url) != null) {
-                // local file system (workflow contents or a local mount point)
-                return listLocalDirectory(url, filter, recursive);
             } else {
+                final var localPath = FileUtil.resolveToPath(url);
+                if (localPath != null) {
+                    // local file system (workflow contents or a local mount point)
+                    return listLocalDirectory(localPath, filter, recursive);
+                }
                 // mountpoint-absolute knime URL (e.g. on a Hub/Server): list via the mount point URL service
                 return listKnimeUrlDirectory(url, filter, recursive);
             }
@@ -1783,9 +1785,9 @@ public final class FileUtil {
         }
     }
 
-    private static List<URL> listLocalDirectory(final URL url, final Predicate<URL> filter, final boolean recursive)
-        throws MalformedURLException, IOException, URISyntaxException {
-        try (DirectoryStream<Path> stream = Files.newDirectoryStream(FileUtil.resolveToPath(url))) {
+    private static List<URL> listLocalDirectory(final Path dir, final Predicate<URL> filter, final boolean recursive)
+        throws MalformedURLException, IOException {
+        try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir)) {
             List<URL> res = new ArrayList<>();
             Iterator<Path> iterator = stream.iterator();
             while (iterator.hasNext()) {
@@ -1795,7 +1797,7 @@ public final class FileUtil {
                         if (Thread.currentThread().isInterrupted()) {
                             throw new IOException("Interrupted by user");
                         }
-                        res.addAll(listLocalDirectory(p.toUri().toURL(), filter, recursive));
+                        res.addAll(listLocalDirectory(p, filter, recursive));
                     }
                 } else {
                     URL candidate = p.toUri().toURL();
