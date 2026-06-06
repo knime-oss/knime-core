@@ -1739,7 +1739,7 @@ public final class FileUtil {
      * Lists files in a remote directory using the {@link IRemoteFileUtilsService} OSGi service, if available.
      */
     private static List<URL> listRemoteFilesViaService(final URL url, final Predicate<URL> filter,
-        final boolean recursive) {
+        final boolean recursive) throws IOException {
         BundleContext ctx = FrameworkUtil.getBundle(IRemoteFileUtilsService.class).getBundleContext();
         ServiceReference<IRemoteFileUtilsService> ref = ctx.getServiceReference(IRemoteFileUtilsService.class);
         if (ref != null) {
