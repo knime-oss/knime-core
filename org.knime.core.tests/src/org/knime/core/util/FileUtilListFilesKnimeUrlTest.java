@@ -103,6 +103,7 @@ class FileUtilListFilesKnimeUrlTest {
         WorkflowManager.ROOT.getNodeContainers().stream()
             .map(NodeContainer::getID)
             .filter(id -> !m_staticWfms.contains(id))
+            .toList() // collect before removal to avoid ConcurrentModificationException on the live TreeMap view
             .forEach(WorkflowManager.ROOT::removeProject);
     }
 
