@@ -1732,7 +1732,12 @@ public final class FileUtil {
                 }
                 return files;
             } else {
-                final var localPath = FileUtil.resolveToPath(url);
+                Path localPath = null;
+                try {
+                    localPath = FileUtil.resolveToPath(url);
+                } catch (IOException ignored) {
+                    // mount not locally known; fall through to the URL service below
+                }
                 if (localPath != null) {
                     // local file system (workflow contents or a local mount point)
                     return listLocalDirectory(localPath, filter, recursive);
