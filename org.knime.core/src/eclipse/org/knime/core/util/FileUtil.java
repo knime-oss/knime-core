@@ -111,7 +111,6 @@ import org.knime.core.node.util.CheckUtils;
 import org.knime.core.node.workflow.NodeContext;
 import org.knime.core.node.workflow.WorkflowContext;
 import org.knime.core.node.workflow.WorkflowManager;
-import org.knime.core.util.KnimeUrlType;
 import org.knime.core.util.exception.ResourceAccessException;
 import org.knime.core.util.pathresolve.ResolverUtil;
 import org.knime.core.util.proxy.URLConnectionFactory;
@@ -1716,27 +1715,13 @@ public final class FileUtil {
 
             if (isRelativeKnimeURL(url) && workflowContext.getRemoteRepositoryAddress().isPresent()
                 && workflowContext.getServerAuthenticator().isPresent()) {
-                BundleContext ctx = FrameworkUtil.getBundle(IRemoteFileUtilsService.class).getBundleContext();
-                ServiceReference<IRemoteFileUtilsService> ref =
-                    ctx.getServiceReference(IRemoteFileUtilsService.class);
-                List<URL> files;
-                if (ref != null) {
-                    try {
-                        files = ctx.getService(ref).listRemoteFiles(url, filter, recursive);
-                    } finally {
-                        ctx.ungetService(ref);
-                    }
-                } else {
-                    files = Collections.emptyList();
-                    LOGGER.warn("No service registered for listing files in '" + url + "'");
-                }
-                return files;
+                return listRemoteFilesViaService(url, filter, recursive);
             } else {
                 Path localPath = null;
                 try {
                     localPath = FileUtil.resolveToPath(url);
-                } catch (IOException ignored) {
-                    // mount not locally known; fall through to the URL service below
+                } catch (IOException e) {
+                    LOGGER.debug("Could not resolve '" + url + "' to a local path; will try mount point URL service", e);
                 }
                 if (localPath != null) {
                     // local file system (workflow contents or a local mount point)
@@ -1748,6 +1733,24 @@ public final class FileUtil {
         } else {
             throw new IllegalArgumentException(url.getProtocol() + "-URLs cannot be listed");
         }
+    }
+
+    /**
+     * Lists files in a remote directory using the {@link IRemoteFileUtilsService} OSGi service, if available.
+     */
+    private static List<URL> listRemoteFilesViaService(final URL url, final Predicate<URL> filter,
+        final boolean recursive) {
+        BundleContext ctx = FrameworkUtil.getBundle(IRemoteFileUtilsService.class).getBundleContext();
+        ServiceReference<IRemoteFileUtilsService> ref = ctx.getServiceReference(IRemoteFileUtilsService.class);
+        if (ref != null) {
+            try {
+                return ctx.getService(ref).listRemoteFiles(url, filter, recursive);
+            } finally {
+                ctx.ungetService(ref);
+            }
+        }
+        LOGGER.warn("No service registered for listing files in '" + url + "'");
+        return Collections.emptyList();
     }
 
     /**
@@ -1791,7 +1794,7 @@ public final class FileUtil {
     }
 
     private static List<URL> listLocalDirectory(final Path dir, final Predicate<URL> filter, final boolean recursive)
-        throws MalformedURLException, IOException {
+        throws IOException {
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir)) {
             List<URL> res = new ArrayList<>();
             Iterator<Path> iterator = stream.iterator();
