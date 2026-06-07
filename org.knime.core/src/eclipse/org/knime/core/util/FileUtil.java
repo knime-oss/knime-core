@@ -1721,7 +1721,8 @@ public final class FileUtil {
                 try {
                     localPath = FileUtil.resolveToPath(url);
                 } catch (IOException e) {
-                    LOGGER.debug("Could not resolve '" + url + "' to a local path; will try mount point URL service", e);
+                    LOGGER.debug(
+                        "Could not resolve '" + url + "' to a local path; will try mount point URL service", e);
                 }
                 if (localPath != null) {
                     // local file system (workflow contents or a local mount point)
