@@ -23,6 +23,7 @@
 package org.knime.core.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
@@ -30,6 +31,8 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.io.IOException;
+import java.net.URI;
 import java.net.URL;
 import java.nio.file.Path;
 import java.util.List;
@@ -50,6 +53,7 @@ import org.knime.core.node.workflow.NodeID;
 import org.knime.core.node.workflow.WorkflowCreationHelper;
 import org.knime.core.node.workflow.WorkflowManager;
 import org.knime.core.node.workflow.contextv2.WorkflowContextV2;
+import org.knime.core.util.auth.SimpleTokenAuthenticator;
 import org.knime.core.util.pathresolve.URIToFileResolve;
 import org.knime.core.workbench.mountpoint.api.knimeurl.MountPointURLService;
 import org.knime.core.workbench.mountpoint.api.knimeurl.MountPointURLService.ItemInfo;
@@ -174,5 +178,81 @@ class FileUtilListFilesKnimeUrlTest {
             .collect(Collectors.toSet());
         assertTrue(names.contains("a.csv"), "top-level file should appear");
         assertTrue(names.contains("b.csv"), "nested file should appear");
+    }
+
+    @Test
+    void testListFiles_knimeUrl_unsupportedListing_throwsIOException() throws Exception {
+        // m_mockMountService uses CALLS_REAL_METHODS; without stubbing listFolderContents(IPath,...),
+        // the default method throws UnsupportedOperationException, which ResolverUtil wraps as IOException
+        assertThrows(IOException.class,
+            () -> FileUtil.listFiles(new URL("knime://" + MOUNT_ID + "/MySpace"), u -> true, false),
+            "Should throw IOException when the mount point service does not support folder listing");
+    }
+
+    @Test
+    void testListFiles_knimeUrl_noService_throwsIOException() throws Exception {
+        // Replace the resolve service with one that returns empty for every URI (no mounted service)
+        final var noServiceMock = mock(URIToFileResolve.class);
+        when(noServiceMock.getURLService(any())).thenReturn(Optional.empty());
+        final var prev = URIToFileResolveTestUtil.replaceURIToFileResolveService(noServiceMock);
+        try {
+            assertThrows(IOException.class,
+                () -> FileUtil.listFiles(new URL("knime://" + MOUNT_ID + "/MySpace"), u -> true, false),
+                "Should throw IOException when no URL service is registered for the mount point");
+        } finally {
+            URIToFileResolveTestUtil.replaceURIToFileResolveService(prev);
+        }
+    }
+
+    @Test
+    void testListFiles_knimeUrl_interrupted_throwsIOException() throws Exception {
+        // Return at least one child so the interrupt check inside the loop is reached
+        final var folderPath = IPath.forPosix("MySpace");
+        doReturn(List.of(new ItemInfo(MOUNT_ID, folderPath.append("file.csv"),
+            Optional.empty(), Optional.empty(), OptionalLong.empty(), false)))
+            .when(m_mockMountService).listFolderContents(any(IPath.class), any(), any());
+
+        Thread.currentThread().interrupt();
+        try {
+            final var ex = assertThrows(IOException.class,
+                () -> FileUtil.listFiles(new URL("knime://" + MOUNT_ID + "/MySpace"), u -> true, false),
+                "Should throw IOException when the thread is interrupted during listing");
+            assertEquals("Interrupted by user", ex.getMessage());
+        } finally {
+            Thread.interrupted(); // clear the interrupt flag so it doesn't affect subsequent tests
+        }
+    }
+
+    @Test
+    void testListFiles_relativeKnimeUrl_serverExecutorContext_returnsEmpty() throws Exception {
+        // Build a workflow context with a server job executor — this makes getRemoteRepositoryAddress()
+        // and getServerAuthenticator() non-empty, routing listFiles through listRemoteFilesViaService.
+        // The IRemoteFileUtilsService is not registered in the test OSGi env, so an empty list is returned.
+        final var localWfPath = KNIMEConstants.getKNIMETempPath().resolve("srv_root").resolve("workflow");
+        final var serverContext = WorkflowContextV2.builder()
+            .withServerJobExecutor(exec -> exec
+                .withUserId("user")
+                .withLocalWorkflowPath(localWfPath)
+                .withJobId(UUID.randomUUID()))
+            .withServerLocation(loc -> loc
+                .withRepositoryAddress(URI.create("https://127.0.0.1:12345/repository"))
+                .withWorkflowPath("/group/workflow")
+                .withAuthenticator(new SimpleTokenAuthenticator("token"))
+                .withDefaultMountId("ServerMount"))
+            .build();
+        final var serverWfm = WorkflowManager.ROOT.createAndAddProject(
+            "ServerCtxWfm-" + UUID.randomUUID(), new WorkflowCreationHelper(serverContext));
+        NodeContext.pushContext(serverWfm);
+        try {
+            // knime://knime.workflow/../folder satisfies isRelativeKnimeURL() and routes to listRemoteFilesViaService
+            final var result = FileUtil.listFiles(
+                new URL("knime://knime.workflow/../folder"), u -> true, false);
+            // IRemoteFileUtilsService is not registered in the test OSGi container → empty list + warning logged
+            assertEquals(0, result.size(),
+                "Remote listing without a registered IRemoteFileUtilsService should return an empty list");
+        } finally {
+            NodeContext.removeLastContext();
+            WorkflowManager.ROOT.removeProject(serverWfm.getID());
+        }
     }
 }
