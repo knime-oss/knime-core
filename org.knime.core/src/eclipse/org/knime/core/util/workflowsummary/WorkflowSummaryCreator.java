@@ -423,7 +423,7 @@ public final class WorkflowSummaryCreator {
             }
 
             final List<OutputPort> outputPorts = IntStream.range(0, nc.getNrOutPorts()).mapToObj(i -> {
-                return createOutputPort(i, nc.getOutPort(i), nodesToIgnore, includeExecutionInfo);
+                return createOutputPort(nc, i, nodesToIgnore, includeExecutionInfo);
             }).collect(toList());
             final String annotations =
                 !nc.getNodeAnnotation().getData().isDefault() ? nc.getNodeAnnotation().getText() : null;
@@ -774,8 +774,9 @@ public final class WorkflowSummaryCreator {
             };
         }
 
-        private static OutputPort createOutputPort(final int index, final NodeOutPort p,
+        private static OutputPort createOutputPort(final NodeContainer ownerNc, final int index,
             final List<NodeID> nodesToIgnore, final boolean includeExecutionInfo) {
+            final NodeOutPort p = ownerNc.getOutPort(index);
             final String type;
             if (p.getPortType().equals(BufferedDataTable.TYPE)) {
                 type = "table";
@@ -785,22 +786,21 @@ public final class WorkflowSummaryCreator {
                 type = p.getPortType().toString();
             }
 
-            final TableSpec tableSpec = p.getPortObjectSpec() instanceof DataTableSpec
-                ? createTableSpec((DataTableSpec)p.getPortObjectSpec()) : null;
+            final TableSpec tableSpec = p.getPortObjectSpec() instanceof DataTableSpec spec //
+                ? createTableSpec(spec) : null;
             final String dataSummary =
                 includeExecutionInfo && p.getPortObject() != null ? p.getPortObject().getSummary() : null;
 
-            final SingleNodeContainer nc = p.getConnectedNodeContainer();
-            final List<Successor> successors;
-            if (nc != null) {
-                List<Successor> res = nc.getParent().getOutgoingConnectionsFor(nc.getID(), index).stream()
-                    .filter(cc -> nodesToIgnore == null || !nodesToIgnore.contains(cc.getDest()))
-                    .map(cc -> createSuccessor(cc, nc.getParent().getProjectWFM())).sorted() //for deterministic results for testing
-                    .collect(toList());
-                successors = res.isEmpty() ? null : res;
-            } else {
-                successors = null;
-            }
+            // compute successors from the owning node container (not p.getConnectedNodeContainer(),
+            // which for a metanode resolves to the inner node feeding the output port, yielding no
+            // external successors - see WorkflowSummaryCreator history / NodeOutPort#getConnectedNodeContainer)
+            final var outgoing = ownerNc.getParent().getOutgoingConnectionsFor(ownerNc.getID(), index);
+            final var projectWfm = ownerNc.getParent().getProjectWFM();
+            final List<Successor> res = outgoing.stream()
+                .filter(cc -> nodesToIgnore == null || !nodesToIgnore.contains(cc.getDest()))
+                .map(cc -> createSuccessor(cc, projectWfm)).sorted() // for deterministic results for testing
+                .toList();
+            final List<Successor> successors = res.isEmpty() ? null : res;
 
             final Boolean isInactive =
                 p.getPortObjectSpec() instanceof InactiveBranchPortObjectSpec ? Boolean.TRUE : null;
