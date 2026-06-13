@@ -213,6 +213,11 @@
 					<url>${knime.cef.p2}</url>
 				</repository>
 				<repository>
+					<id>p2-knime-executor-browser-service</id>
+					<layout>p2</layout>
+					<url>${knime.executor.browser.service.p2}</url>
+				</repository>
+				<repository>
 					<id>p2-knime-reporting2</id>
 					<layout>p2</layout>
 					<url>${knime.reporting2.p2}</url>
