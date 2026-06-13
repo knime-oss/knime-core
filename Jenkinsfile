@@ -29,6 +29,8 @@ try {
                 'knime-buildworkflows',
                 'knime-chemistry',
                 'knime-cef',
+                'knime-executor-browser-service',
+                'knime-executor-remote-services',
                 'knime-cloud',
                 'knime-cluster',
                 'knime-conda',
