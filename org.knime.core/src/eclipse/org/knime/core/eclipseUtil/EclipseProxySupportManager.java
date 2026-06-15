@@ -105,14 +105,14 @@ public final class EclipseProxySupportManager implements IEarlyStartup {
 
     private static synchronized boolean runUninstallation() {
         if (isInstalledGlobally) {
+            LOGGER.debug("Uninstalling proxy support for OSGi service '%s'...".formatted(PROXY_SERVICE_NAME));
+
             // Lastly, call back to remove everything.
             DelegatingAuthenticator.uninstallAuthenticators();
             ProxySelectorAdapter.uninstallProxySelector();
             NativeProxyProviderWrapper.uninstallNativeWrapper();
             NonProxiedHostsChangeListener.uninstallChangeListener();
             isInstalledGlobally = false;
-
-            LOGGER.debug("Uninstalled proxy support.");
             return true;
         }
         return false;

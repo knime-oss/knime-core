@@ -58,7 +58,7 @@ import org.eclipse.core.internal.net.ProxyType;
 import org.eclipse.core.net.proxy.IProxyChangeEvent;
 import org.eclipse.core.net.proxy.IProxyChangeListener;
 import org.eclipse.core.net.proxy.IProxyData;
-import org.knime.core.node.NodeLogger;
+import org.eclipse.core.net.proxy.IProxyService;
 
 /**
  * Compatibility layer for the Eclipse proxy support to comply with the Java networking properties.
@@ -70,8 +70,6 @@ import org.knime.core.node.NodeLogger;
  */
 @SuppressWarnings("restriction")
 final class NonProxiedHostsChangeListener implements IProxyChangeListener {
-
-    private static final NodeLogger LOGGER = NodeLogger.getLogger(NonProxiedHostsChangeListener.class);
 
     // package scope for tests
     static final String HTTP_NON_PROXY_HOSTS = "http.nonProxyHosts";
@@ -86,11 +84,11 @@ final class NonProxiedHostsChangeListener implements IProxyChangeListener {
     /**
      * Default, private constructor (only called to instantiate listener).
      */
-    private NonProxiedHostsChangeListener(final ProxyManager manager) {
+    private NonProxiedHostsChangeListener(final IProxyService service) {
         final var initializeEvent = new ProxyChangeEvent(IProxyChangeEvent.NONPROXIED_HOSTS_CHANGED,
             /*Old, non-proxied hosts are not relevant.*/ null, //
-            manager.getNonProxiedHosts(), //
-            manager.getProxyData(), //
+            service.getNonProxiedHosts(), //
+            service.getProxyData(), //
             /*No changes in proxy data.*/ null);
 
         this.proxyInfoChanged(initializeEvent);
@@ -110,14 +108,9 @@ final class NonProxiedHostsChangeListener implements IProxyChangeListener {
             return;
         }
         final var service = ProxyManager.getProxyManager();
-        if (service instanceof ProxyManager manager) {
-            currentChangeListener = new NonProxiedHostsChangeListener(manager);
-            manager.addProxyChangeListener(currentChangeListener);
-            isInstalledGlobally = true;
-        } else {
-            LOGGER.error(String.format("Could not install non-proxied-hosts change listener, " //
-                + "could not retrieve the %s instance: %s", ProxyManager.class, service));
-        }
+        currentChangeListener = new NonProxiedHostsChangeListener(service);
+        service.addProxyChangeListener(currentChangeListener);
+        isInstalledGlobally = true;
     }
 
     /**
@@ -130,14 +123,9 @@ final class NonProxiedHostsChangeListener implements IProxyChangeListener {
             return;
         }
         final var service = ProxyManager.getProxyManager();
-        if (service instanceof ProxyManager manager) {
-            manager.removeProxyChangeListener(currentChangeListener);
-            currentChangeListener = null;
-            isInstalledGlobally = false;
-        } else {
-            LOGGER.error(String.format("Could not uninstall non-proxied-hosts change listener, " //
-                + "could not retrieve the %s instance: %s", ProxyManager.class, service));
-        }
+        service.removeProxyChangeListener(currentChangeListener);
+        currentChangeListener = null;
+        isInstalledGlobally = false;
     }
 
     private static boolean hasDataOfType(final IProxyData[] data, final String type) {
