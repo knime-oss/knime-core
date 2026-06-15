@@ -11383,9 +11383,9 @@ public final class WorkflowManager extends NodeContainer
 
     /**
      * @return for projects, the non-null {@link WorkflowResourceCache}. For other instances, null.
-     * @since 5.4
+     * @since 5.12
      */
-    WorkflowResourceCache getWorkflowResourceCache() {
+    public WorkflowResourceCache getWorkflowResourceCache() {
         return m_workflowResourceCache;
     }
 

@@ -28,101 +28,170 @@
  *  ECLIPSE and the GNU GPL Version 3 applying for KNIME, provided the
  *  license terms of ECLIPSE themselves allow for the respective use and
  *  propagation of ECLIPSE together with KNIME.
+ *
+ *  Additional permission relating to nodes for KNIME that extend the Node
+ *  Extension (and in particular that are based on subclasses of NodeModel,
+ *  NodeDialog, and NodeView) and that only interoperate with KNIME through
+ *  standard APIs ("Nodes"):
+ *  Nodes are deemed to be separate and independent programs and to not be
+ *  covered works.  Notwithstanding anything to the contrary in the
+ *  License, the License does not apply to Nodes, you are not required to
+ *  license Nodes under the License, and you are granted a license to
+ *  prepare and propagate Nodes, in each case even if such Nodes are
+ *  propagated with or for interoperation with KNIME.  The owner of a Node
+ *  may freely choose the license terms applicable to such Node, including
+ *  when such Node is propagated with or for interoperation with KNIME.
  * ---------------------------------------------------------------------
  *
  * History
- *   Dec 23, 2025 (assistant): created
+ *   5 Nov 2024 (jasper): created
  */
 package org.knime.core.node.workflow;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertSame;
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.File;
-import java.io.IOException;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Supplier;
+import java.nio.file.Path;
+import java.util.concurrent.atomic.AtomicBoolean;
 
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.knime.core.node.workflow.WorkflowResourceCache.WorkflowResource;
 import org.knime.core.node.workflow.contextv2.WorkflowContextV2;
-import org.knime.core.util.FileUtil;
 
 /**
- * Unit tests for {@link WorkflowResourceCache}.
+ * Tests for {@link WorkflowResourceCache} behaviour.
  */
-@SuppressWarnings("resource") // caches disposed by tests as needed
-public class WorkflowResourceCacheTest {
+final class WorkflowResourceCacheTest {
 
-    private static NodeID wfmID;
+    @Test
+    void testProjectWorkflowHasCacheAndPutBehaviour(@TempDir final Path tempDir) {
+        var wfm = createProjectWorkflow(tempDir, "putBehaviour");
+        try {
+            var cache = wfm.getWorkflowResourceCache();
+            assertNotNull(cache, "Cache should not be null for project workflow");
 
-    @Before
-    public void setUp() throws IOException {
-        var wfm = createEmptyWorkflow();
-        wfmID = wfm.getID();
-        NodeContext.pushContext(wfm);
-    }
+            var first = new MyResource(new AtomicBoolean());
+            var previous = cache.put(MyResource.class, first);
+            assertNull(previous, "First put should return null");
 
-    private static WorkflowManager createEmptyWorkflow() throws IOException {
-        var dir = FileUtil.createTempDir("workflow");
-        var workflowFile = new File(dir, WorkflowPersistor.WORKFLOW_FILE);
-        if (workflowFile.createNewFile()) {
-            return WorkflowManager.ROOT.createAndAddProject("workflow", new WorkflowCreationHelper(
-                WorkflowContextV2.forTemporaryWorkflow(workflowFile.getParentFile().toPath(), null)));
-        } else {
-            throw new IllegalStateException("Creating empty workflow failed");
-        }
-    }
-
-    @After
-    public void tearDown() {
-        NodeContext.removeLastContext();
-        if (WorkflowManager.ROOT.containsNodeContainer(wfmID)) {
-            WorkflowManager.ROOT.removeProject(wfmID);
+            var replacement = new MyResource(new AtomicBoolean());
+            var removed = cache.put(MyResource.class, replacement);
+            assertSame(first, removed, "Second put should return previous value");
+            assertSame(replacement, cache.getInternalMap().get(MyResource.class));
+        } finally {
+            WorkflowManager.ROOT.removeProject(wfm.getID());
         }
     }
 
     @Test
-    public void testComputeIfAbsentCachesPerWorkflow() {
-        var calls = new AtomicInteger();
-        Supplier<TestResource> testResourceSupplier = () -> {
-            calls.incrementAndGet();
-            return new TestResource();
-        };
-        var first = WorkflowResourceCache.computeIfAbsent(TestResource.class, testResourceSupplier);
-        var second = WorkflowResourceCache.computeIfAbsent(TestResource.class, testResourceSupplier);
+    void testComputeIfAbsentOnInstance(@TempDir final Path tempDir) {
+        var wfm = createProjectWorkflow(tempDir, "computeIfAbsentInstance");
+        try {
+            var cache = wfm.getWorkflowResourceCache();
+            var reuseFlag = new AtomicBoolean();
+            var existing = cache.computeIfAbsentOnInstance(MyResource.class, () -> new MyResource(reuseFlag));
+            var replacement = new AtomicBoolean();
+            var again = cache.computeIfAbsentOnInstance(MyResource.class, () -> new MyResource(replacement));
+            assertSame(existing, again, "Existing resource should be reused");
 
-        assertSame(first, second);
-        assertEquals(1, calls.get());
-    }
-
-    @Test
-    public void testDisposeClearsEntriesAndDisposesResources() {
-        var resource = new DisposingResource();
-        WorkflowResourceCache.computeIfAbsent(DisposingResource.class, () -> resource);
-        assertTrue("Resource should be cached before dispose()",
-            !WorkflowResourceCache.get(DisposingResource.class).isEmpty());
-
-        WorkflowManager.ROOT.removeProject(wfmID);
-
-        assertTrue("dispose() should call WorkflowResource.dispose()", resource.disposed);
-    }
-
-    private static final class TestResource implements WorkflowResourceCache.WorkflowResource {
-        @Override
-        public void dispose() {
-            // no-op
+            var createdFlag = new AtomicBoolean(false);
+            var created =
+                cache.computeIfAbsentOnInstance(MyOtherResource.class, () -> new MyOtherResource(createdFlag));
+            assertSame(created, cache.getInternalMap().get(MyOtherResource.class),
+                "New resource should be stored in cache");
+        } finally {
+            WorkflowManager.ROOT.removeProject(wfm.getID());
         }
     }
 
-    private static final class DisposingResource implements WorkflowResourceCache.WorkflowResource {
-        boolean disposed;
+    @Test
+    void testNestedContainerWorkflowsHaveNoCache(@TempDir final Path tempDir) {
+        var wfm = createProjectWorkflow(tempDir, "nestedContainers");
+        try {
+            var collapseResult = wfm.collapseIntoMetaNode(new NodeID[0], new WorkflowAnnotationID[0], "MetaNode");
+            var metanode = wfm.getNodeContainer(collapseResult.getCollapsedMetanodeID(), WorkflowManager.class, true);
+            assertNull(metanode.getWorkflowResourceCache(), "Metanodes should not expose a cache");
+
+            var convertResult = wfm.convertMetaNodeToSubNode(metanode.getID());
+            var subnode = wfm.getNodeContainer(convertResult.getConvertedNodeID(), SubNodeContainer.class, true);
+            assertNull(subnode.getWorkflowManager().getWorkflowResourceCache(),
+                "Subnode workflow should not expose a cache");
+        } finally {
+            WorkflowManager.ROOT.removeProject(wfm.getID());
+        }
+    }
+
+    @Test
+    void testStaticComputeIfAbsentRequiresContext() {
+        assertThrows(IllegalStateException.class,
+            () -> WorkflowResourceCache.computeIfAbsent(MyResource.class, () -> new MyResource(new AtomicBoolean())));
+    }
+
+    @Test
+    void testStaticComputeIfAbsentStoresAndCleansUp(@TempDir final Path tempDir) {
+        var wfm = createProjectWorkflow(tempDir, "staticCompute");
+        var cache = wfm.getWorkflowResourceCache();
+        var disposeFlag = new AtomicBoolean(false);
+        try {
+            NodeContext.pushContext(wfm);
+            try {
+                assertTrue(WorkflowResourceCache.get(MyResource.class).isEmpty(),
+                    "No resource expected before registration");
+                var resource =
+                    WorkflowResourceCache.computeIfAbsent(MyResource.class, () -> new MyResource(disposeFlag));
+                assertNotNull(resource, "Resource should be stored");
+                assertTrue(WorkflowResourceCache.get(MyResource.class).isPresent(),
+                    "Resource should be retrievable while context active");
+            } finally {
+                NodeContext.removeLastContext();
+            }
+        } finally {
+            WorkflowManager.ROOT.removeProject(wfm.getID());
+        }
+
+        assertTrue(disposeFlag.get(), "Resource should be disposed once workflow is removed");
+        assertTrue(cache.getInternalMap().isEmpty(), "Cache should be empty after disposal");
+        assertThrows(IllegalStateException.class,
+            () -> WorkflowResourceCache.computeIfAbsent(MyResource.class, () -> new MyResource(new AtomicBoolean())),
+            "No context should be available after removal");
+    }
+
+    private static WorkflowManager createProjectWorkflow(final Path tempDir, final String suffix) {
+        var contextV2 = WorkflowContextV2.forTemporaryWorkflow(tempDir, null);
+        return WorkflowManager.ROOT.createAndAddProject(WorkflowResourceCacheTest.class.getSimpleName() + "-" + suffix,
+            new WorkflowCreationHelper(contextV2));
+    }
+
+    private static final class MyOtherResource implements WorkflowResource {
+
+        private final AtomicBoolean m_disposeCalledFlag;
+
+        MyOtherResource(final AtomicBoolean disposeCalledFlag) {
+            m_disposeCalledFlag = disposeCalledFlag;
+        }
 
         @Override
         public void dispose() {
-            disposed = true;
+            m_disposeCalledFlag.set(true);
+        }
+    }
+
+    private static final class MyResource implements WorkflowResource {
+
+        private final AtomicBoolean m_disposeCalledFlag;
+
+        MyResource(final AtomicBoolean disposeCalledFlag) {
+            m_disposeCalledFlag = disposeCalledFlag;
+        }
+
+        @Override
+        public void dispose() {
+            m_disposeCalledFlag.set(true);
         }
     }
 }

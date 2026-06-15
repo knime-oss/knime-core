@@ -77,6 +77,8 @@ public final class WorkflowResourceCache {
 
     private static final NodeLogger LOGGER = NodeLogger.getLogger(WorkflowResourceCache.class);
 
+    private static final String CLASS_MUST_NOT_BE_NULL = "Class must not be null.";
+
     private final Map<Class<? extends WorkflowResource>, WorkflowResource> m_classToInstanceMap;
 
     private boolean m_isDisposed;
@@ -116,7 +118,7 @@ public final class WorkflowResourceCache {
      */
     @SuppressWarnings("unchecked")
     public static synchronized <T extends WorkflowResource> Optional<T> get(final Class<T> clazz) {
-        CheckUtils.checkArgumentNotNull(clazz, "Class must not be null.");
+        CheckUtils.checkArgumentNotNull(clazz, CLASS_MUST_NOT_BE_NULL);
         final WorkflowResourceCache cache = getCacheFromCurrentWorkflow();
         return Optional.ofNullable((T)cache.m_classToInstanceMap.get(clazz));
     }
@@ -136,7 +138,7 @@ public final class WorkflowResourceCache {
     @SuppressWarnings("unchecked")
     public static synchronized <T extends WorkflowResource> T computeIfAbsent(final Class<T> clazz,
         final Supplier<T> supplier) {
-        CheckUtils.checkArgumentNotNull(clazz, "Class must not be null.");
+        CheckUtils.checkArgumentNotNull(clazz, CLASS_MUST_NOT_BE_NULL);
         CheckUtils.checkArgumentNotNull(supplier, "Supplier must not be null.");
         final WorkflowResourceCache cache = getCacheFromCurrentWorkflow();
         return (T)cache.m_classToInstanceMap.computeIfAbsent(clazz, k -> {
@@ -147,21 +149,62 @@ public final class WorkflowResourceCache {
     }
 
     /**
-     * Registers a new workflow resource with this workflow. The resource is associated with the given class.
-     * An existing value is returned or {@code null} if the class was previously not associated with a resource.
+     * Registers a new workflow resource with this workflow. The resource is associated with the given class. An
+     * existing value is returned or {@code null} if the class was previously not associated with a resource.
      *
      * @param <T> Type of resource (extension dependent)
      * @param clazz The class of {@code T}
      * @param value The resource instance to register
      * @return The previous value associated with the class or {@code null} if no such value existed
+     * @since 5.12
      */
     @SuppressWarnings("unchecked")
-    synchronized <T extends WorkflowResource> T put(final Class<T> clazz, final T value) {
-        CheckUtils.checkArgumentNotNull(clazz, "Class must not be null.");
+    public synchronized <T extends WorkflowResource> T put(final Class<T> clazz, final T value) {
+        CheckUtils.checkArgumentNotNull(clazz, CLASS_MUST_NOT_BE_NULL);
         CheckUtils.checkArgumentNotNull(value, "Value must not be null.");
         CheckUtils.checkState(!m_isDisposed, "Cache is disposed.");
         LOGGER.debugWithFormat("Added new cache entry for class \"%s\"", clazz);
         return (T)m_classToInstanceMap.put(clazz, value);
+    }
+
+    /**
+     * Gets or creates a workflow resource from this concrete cache instance.
+     *
+     * @param <T> Type of resource
+     * @param clazz The class of {@code T}
+     * @param supplier The supplier providing a new resource instance, must not return {@code null}
+     * @return The existing or newly created resource instance
+     * @since 5.12
+     */
+    @SuppressWarnings("unchecked")
+    public synchronized <T extends WorkflowResource> T computeIfAbsentOnInstance(final Class<T> clazz,
+        final Supplier<T> supplier) {
+        CheckUtils.checkArgumentNotNull(clazz, CLASS_MUST_NOT_BE_NULL);
+        CheckUtils.checkArgumentNotNull(supplier, "Supplier must not be null.");
+        CheckUtils.checkState(!m_isDisposed, "Cache is disposed.");
+        return (T)m_classToInstanceMap.computeIfAbsent(clazz, k -> {
+            final T value = CheckUtils.checkArgumentNotNull(supplier.get(), "Supplier returned null");
+            LOGGER.debugWithFormat("Added new cache entry for class '%s'", clazz);
+            return value;
+        });
+    }
+
+    /**
+     * Returns the resource instance previously registered with this cache for the given class if available.
+     *
+     * @param <T> Type of resource
+     * @param clazz The class of {@code T}
+     * @return an {@link Optional} containing the resource or empty if no resource has been registered or the cache is
+     *         disposed
+     * @since 5.12
+     */
+    @SuppressWarnings("unchecked")
+    public synchronized <T extends WorkflowResource> Optional<T> getOnInstance(final Class<T> clazz) {
+        CheckUtils.checkArgumentNotNull(clazz, CLASS_MUST_NOT_BE_NULL);
+        if (m_isDisposed) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable((T)m_classToInstanceMap.get(clazz));
     }
 
     /**
