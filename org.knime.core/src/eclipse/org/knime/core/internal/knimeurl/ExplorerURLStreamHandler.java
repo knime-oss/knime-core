@@ -139,7 +139,7 @@ public class ExplorerURLStreamHandler extends AbstractURLStreamHandlerService {
                         "resolved URL (could be the same as ignored here)", p, url));
         }
         // global proxy settings will be applied if and when an actual remote connection is opened
-        return openConnectionForResolved(resolvedUrl);
+        return openConnectionForResolved(resolvedUrl, urlType);
     }
 
     private static void checkCanOpen(final KnimeUrlType urlType) throws IOException {
@@ -166,11 +166,20 @@ public class ExplorerURLStreamHandler extends AbstractURLStreamHandlerService {
      * Opens the connection to an *already resolved* URL, distinguishes between KNIME URLs (opens the connection via the
      * mount table) and other URLs, like HTTP(S).
      *
-     * @param resolvedUrl
+     * <p>
+     * When the resolved URL targets HTTP(S) (i.e. the catalog of a remote Hub/Server), the returned connection is
+     * wrapped by {@link SovereigntyAwareURLConnection#maybeWrap} if the original input URL was a relative-type
+     * {@link KnimeUrlType}, so that {@link URLConnection#getOutputStream()} can be blocked by the executor's
+     * data-sovereignty policy (see AP-25844). Direct mountpoint URLs (non-relative input types) are passed through
+     * unchanged.
+     *
+     * @param resolvedUrl the resolved URL
+     * @param inputUrlType the {@link KnimeUrlType} of the original (unresolved) input URL
      * @return opened connection to the given URL
      * @throws IOException
      */
-    private URLConnection openConnectionForResolved(final URL resolvedUrl) throws IOException {
+    private URLConnection openConnectionForResolved(final URL resolvedUrl, final KnimeUrlType inputUrlType)
+            throws IOException {
         if (CoreConstants.SCHEME.equals(resolvedUrl.getProtocol())) {
             return openExternalMountConnection(resolvedUrl);
         } else if ("http".equals(resolvedUrl.getProtocol()) || "https".equals(resolvedUrl.getProtocol())) {
@@ -184,9 +193,11 @@ public class ExplorerURLStreamHandler extends AbstractURLStreamHandlerService {
             getRemoteRepositoryAddress(workflowContext).ifPresent(u -> m_requestModifier.modifyRequest(u, conn));
 
             if (conn instanceof HttpsURLConnection httpsConnection) {
+                // configure HTTPS specifics on the underlying connection *before* wrapping: the returned wrapper is a
+                // plain HttpURLConnection, so any HttpsURLConnection-specific setup must happen here
                 httpsConnection.setHostnameVerifier(KNIMEServerHostnameVerifier.getInstance());
             }
-            return conn;
+            return SovereigntyAwareURLConnection.maybeWrap(conn, inputUrlType);
         } else {
             return URLConnectionFactory.getConnection(resolvedUrl);
         }

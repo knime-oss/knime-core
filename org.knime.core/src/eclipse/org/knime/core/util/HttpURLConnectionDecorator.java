@@ -65,8 +65,10 @@ import java.util.Map;
  * when the stream is closed. All other operations are simply delegate to the original instances.
  *
  * @author Thorsten Meinl, KNIME AG, Zurich, Switzerland
+ * @since 5.12
+ * @noreference This class is not intended to be referenced by clients.
  */
-class HttpURLConnectionDecorator extends HttpURLConnection {
+public class HttpURLConnectionDecorator extends HttpURLConnection {
     private class OutputStreamDecorator extends OutputStream {
         private final OutputStream m_osDelegate;
 
@@ -109,7 +111,12 @@ class HttpURLConnectionDecorator extends HttpURLConnection {
 
     private final HttpURLConnection m_delegate;
 
-    HttpURLConnectionDecorator(final HttpURLConnection delegate) {
+    /**
+     * Creates a new decorator that forwards all operations to the given connection.
+     *
+     * @param delegate the wrapped HTTP connection
+     */
+    public HttpURLConnectionDecorator(final HttpURLConnection delegate) {
         super(delegate.getURL());
         m_delegate = delegate;
     }
