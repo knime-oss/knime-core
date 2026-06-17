@@ -93,8 +93,9 @@ final class SovereigntyAwareURLConnection extends HttpURLConnectionDecorator {
         if (m_writeBlocked) {
             throw new HubSpaceWriteBlockedException(Message.fromSummaryWithResolution(
                 "Writing to \"" + getURL() + "\" is disabled on this executor: it resolves into a KNIME Hub space "
-                    + "via a \"relative to\" location, and Hub-space writes are forbidden by an administrator policy.",
-                "Use an explicit connection (e.g. the Space Connector node) to write to a Hub space."));
+                    + "via a \"relative to\" location, and an administrator policy disables such implicit writes to "
+                    + "Hub spaces.",
+                "To write to a Hub space intentionally, use an explicit connection such as the Space Connector node."));
         }
         return super.getOutputStream();
     }
