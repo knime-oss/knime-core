@@ -547,7 +547,7 @@ public final class KNIMEConstants {
 
 
     static {
-        BUILD_DATE = "June 15, 2026";
+        BUILD_DATE = "Nightly build";
         String versionString;
         Bundle coreBundle = OSGIHelper.getBundle("org.knime.core");
         if (coreBundle != null) {
