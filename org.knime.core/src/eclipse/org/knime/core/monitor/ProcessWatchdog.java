@@ -112,6 +112,37 @@ public final class ProcessWatchdog {
     private static final long MEMORY_TRIM_INTERVAL_MS =
         Long.getLong("knime.processwatchdog.memorytrimintervalms", 60_000);
 
+    /**
+     * Fraction of the memory limit at which the total memory usage of KNIME AP and its external processes is
+     * considered memory pressure.
+     */
+    private static final double PRESSURE_ENTER_FRACTION =
+        getFractionProperty("knime.processwatchdog.pressure.threshold", 0.75);
+
+    /** Fraction of the memory limit below which memory pressure is considered resolved. */
+    private static final double PRESSURE_EXIT_FRACTION =
+        getFractionProperty("knime.processwatchdog.pressure.exitthreshold", 0.65);
+
+    /** Package-private for testing. */
+    static double getFractionProperty(final String name, final double defaultValue) {
+        final var value = System.getProperty(name);
+        if (value == null) {
+            return defaultValue;
+        }
+        try {
+            final var parsed = Double.parseDouble(value);
+            if (parsed > 0 && parsed <= 1) {
+                return parsed;
+            }
+            LOGGER.warnWithFormat("Value of system property '%s' (%s) is not in (0, 1]. Using the default %s.", name,
+                value, defaultValue);
+        } catch (final NumberFormatException e) { // NOSONAR falls through to the default
+            LOGGER.warnWithFormat("Value of system property '%s' (%s) is not a number. Using the default %s.", name,
+                value, defaultValue);
+        }
+        return defaultValue;
+    }
+
     private static long getMaxMemoryKBytes() {
         var max = Long.getLong("knime.processwatchdog.maxmemory");
         if (max != null) {
@@ -223,12 +254,63 @@ public final class ProcessWatchdog {
         void alert(Message message);
     }
 
+    /**
+     * Listener that is notified when the combined memory usage of KNIME AP and its external processes crosses the
+     * memory-pressure thresholds of the watchdog. Callbacks are invoked on the watchdog thread and must not block.
+     *
+     * @since 5.13
+     */
+    public interface MemoryPressureListener {
+
+        /** Called when the total memory usage rises above the pressure-enter threshold. */
+        void onPressureEnter();
+
+        /** Called when the total memory usage falls below the pressure-exit threshold again. */
+        void onPressureExit();
+    }
+
+    /**
+     * Registers a {@link MemoryPressureListener}. If the system is already under memory pressure, the listener's
+     * {@link MemoryPressureListener#onPressureEnter()} is called immediately.
+     * <p>
+     * The thresholds are fractions of the watchdog memory limit and can be configured via the system properties
+     * {@code knime.processwatchdog.pressure.threshold} (default 0.75) and
+     * {@code knime.processwatchdog.pressure.exitthreshold} (default 0.65). If the watchdog is disabled, the listener
+     * is never called.
+     *
+     * @param listener the listener to notify on memory-pressure transitions
+     * @return a closeable that unregisters the listener
+     * @since 5.13
+     */
+    public SafeCloseable registerMemoryPressureListener(final MemoryPressureListener listener) {
+        m_memoryPressureListeners.put(listener, listener);
+        if (m_memoryPressureTracker.isUnderPressure()) {
+            notifyPressureListener(listener, true);
+        }
+        return () -> m_memoryPressureListeners.remove(listener);
+    }
+
+    /**
+     * @return whether the total memory usage of KNIME AP and its external processes is currently considered memory
+     *         pressure, always {@code false} if the watchdog is disabled
+     * @since 5.13
+     */
+    public boolean isUnderMemoryPressure() {
+        return m_memoryPressureTracker.isUnderPressure();
+    }
+
     //#endregion
 
     //#region INSTANCE
 
     private ConcurrentMap<ResourceAlertListener, ResourceAlertListener> m_resourceAlertListeners =
         new ConcurrentHashMap<>();
+
+    private final ConcurrentMap<MemoryPressureListener, MemoryPressureListener> m_memoryPressureListeners =
+        new ConcurrentHashMap<>();
+
+    private final MemoryPressureTracker m_memoryPressureTracker =
+        new MemoryPressureTracker(MAX_MEMORY_KBYTES, PRESSURE_ENTER_FRACTION, PRESSURE_EXIT_FRACTION);
 
     private boolean m_shouldCallResourceAlertListeners;
 
@@ -359,7 +441,74 @@ public final class ProcessWatchdog {
             killProcessWithHighestMemoryUsage(maxPssUsageProcess, maxPss);
         }
 
+        updateMemoryPressure(totalExternalProcessPss + knimeRss);
+
         handleKnimeProcessMemory(knimeRss);
+    }
+
+    /** Updates the pressure state from the given total memory usage. Package-private for testing. */
+    void updateMemoryPressure(final long totalMemoryKBytes) {
+        final var transition = m_memoryPressureTracker.update(totalMemoryKBytes);
+        if (transition == MemoryPressureTracker.Transition.NONE) {
+            return;
+        }
+        final var entered = transition == MemoryPressureTracker.Transition.ENTERED;
+        LOGGER.warnWithFormat("Memory pressure %s: KNIME AP and its external processes use %s of the %s limit.",
+            entered ? "detected" : "resolved", humanReadableByteCount(totalMemoryKBytes * 1024),
+            humanReadableByteCount(MAX_MEMORY_KBYTES * 1024));
+        for (final var listener : m_memoryPressureListeners.keySet()) {
+            notifyPressureListener(listener, entered);
+        }
+    }
+
+    private static void notifyPressureListener(final MemoryPressureListener listener, final boolean entered) {
+        try {
+            if (entered) {
+                listener.onPressureEnter();
+            } else {
+                listener.onPressureExit();
+            }
+        } catch (final Throwable ex) { // NOSONAR: We want to make sure listeners cannot crash the watchdog
+            LOGGER.error("Error in memory pressure listener", ex);
+        }
+    }
+
+    /**
+     * Tracks whether the total memory usage is above the pressure-enter threshold. Uses hysteresis: once under
+     * pressure, the state is only left when the usage drops below the (lower) exit threshold.
+     */
+    static final class MemoryPressureTracker {
+
+        enum Transition {
+                NONE, ENTERED, EXITED
+        }
+
+        private final long m_enterThresholdKBytes;
+
+        private final long m_exitThresholdKBytes;
+
+        private volatile boolean m_underPressure;
+
+        MemoryPressureTracker(final long maxMemoryKBytes, final double enterFraction, final double exitFraction) {
+            m_enterThresholdKBytes = (long)(maxMemoryKBytes * enterFraction);
+            m_exitThresholdKBytes = (long)(maxMemoryKBytes * Math.min(enterFraction, exitFraction));
+        }
+
+        Transition update(final long totalMemoryKBytes) {
+            if (!m_underPressure && totalMemoryKBytes >= m_enterThresholdKBytes) {
+                m_underPressure = true;
+                return Transition.ENTERED;
+            }
+            if (m_underPressure && totalMemoryKBytes < m_exitThresholdKBytes) {
+                m_underPressure = false;
+                return Transition.EXITED;
+            }
+            return Transition.NONE;
+        }
+
+        boolean isUnderPressure() {
+            return m_underPressure;
+        }
     }
 
     private static String humanReadableByteCount(final long bytes) {
