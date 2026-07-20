@@ -258,7 +258,7 @@ public final class ProcessWatchdog {
      * Listener that is notified when the combined memory usage of KNIME AP and its external processes crosses the
      * memory-pressure thresholds of the watchdog. Callbacks are invoked on the watchdog thread and must not block.
      *
-     * @since 5.13
+     * @since 5.12
      */
     public interface MemoryPressureListener {
 
@@ -280,7 +280,7 @@ public final class ProcessWatchdog {
      *
      * @param listener the listener to notify on memory-pressure transitions
      * @return a closeable that unregisters the listener
-     * @since 5.13
+     * @since 5.12
      */
     public SafeCloseable registerMemoryPressureListener(final MemoryPressureListener listener) {
         m_memoryPressureListeners.put(listener, listener);
@@ -293,7 +293,7 @@ public final class ProcessWatchdog {
     /**
      * @return whether the total memory usage of KNIME AP and its external processes is currently considered memory
      *         pressure, always {@code false} if the watchdog is disabled
-     * @since 5.13
+     * @since 5.12
      */
     public boolean isUnderMemoryPressure() {
         return m_memoryPressureTracker.isUnderPressure();
