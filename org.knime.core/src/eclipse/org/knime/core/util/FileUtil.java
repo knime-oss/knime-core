@@ -853,7 +853,7 @@ public final class FileUtil {
 
                 if (e.isDirectory()) {
                     if (!StringUtils.isEmpty(name) && !name.equals("/")) { // NOSONAR
-                        final var subDir = new File(dir, name);
+                        final var subDir = dir.toPath().resolve(Path.of(name)).toFile();
                         CheckUtils.check(subDir.getCanonicalPath().startsWith(canonicalDestPath), IOException::new,
                             () -> "Path traversal attack detected, entry " + name
                                 + " will leave the destination directory");
@@ -861,7 +861,7 @@ public final class FileUtil {
                             () -> "Could not create directory '" + subDir.getAbsolutePath() + "'.");
                     }
                 } else {
-                    final var file = new File(dir, name);
+                    final var file = dir.toPath().resolve(Path.of(name)).toFile();
                     CheckUtils.check(file.getCanonicalPath().startsWith(canonicalDestPath), IOException::new,
                         () -> "Path traversal attack detected, entry " + name
                             + " will leave the destination directory");
@@ -880,6 +880,11 @@ public final class FileUtil {
                     }
                 }
             }
+        } catch (final InvalidPathException ex) {
+            // A zip entry whose name is illegal on the current file system (e.g. '?' or '*' on Windows) makes the
+            // Path.of(...) calls above throw; report it clearly instead of a cryptic File#getCanonicalPath failure.
+            throw new IOException(
+                "Could not extract zip entry: its name is invalid on this file system (" + ex.getMessage() + ")", ex);
         }
     }
 
