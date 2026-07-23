@@ -842,7 +842,7 @@ public final class FileUtil {
     public static void unzip(final ZipInputStream zipStream, final File dir, final int stripLevel, // NOSONAR complexity
             final ExecutionMonitor exec) throws IOException, CanceledExecutionException {
         final var buffer = new byte[BUFF_SIZE];
-        final String canonicalDestPath = dir.getCanonicalPath();
+        final Path canonicalDest = dir.getCanonicalFile().toPath();
         try (zipStream) {
             for (ZipEntry e; (e = zipStream.getNextEntry()) != null;) {
                 if (exec != null) {
@@ -854,7 +854,7 @@ public final class FileUtil {
                 if (e.isDirectory()) {
                     if (!StringUtils.isEmpty(name) && !name.equals("/")) { // NOSONAR
                         final var subDir = dir.toPath().resolve(Path.of(name)).toFile();
-                        CheckUtils.check(subDir.getCanonicalPath().startsWith(canonicalDestPath), IOException::new,
+                        CheckUtils.check(subDir.getCanonicalFile().toPath().startsWith(canonicalDest), IOException::new,
                             () -> "Path traversal attack detected, entry " + name
                                 + " will leave the destination directory");
                         CheckUtils.check(subDir.mkdirs() || subDir.exists(), IOException::new,
@@ -862,7 +862,7 @@ public final class FileUtil {
                     }
                 } else {
                     final var file = dir.toPath().resolve(Path.of(name)).toFile();
-                    CheckUtils.check(file.getCanonicalPath().startsWith(canonicalDestPath), IOException::new,
+                    CheckUtils.check(file.getCanonicalFile().toPath().startsWith(canonicalDest), IOException::new,
                         () -> "Path traversal attack detected, entry " + name
                             + " will leave the destination directory");
 
