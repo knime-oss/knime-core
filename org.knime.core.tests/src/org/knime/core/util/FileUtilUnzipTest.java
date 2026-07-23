@@ -48,6 +48,7 @@
  */
 package org.knime.core.util;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -56,14 +57,16 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 
 /**
- * Tests for {@link FileUtil#unzip} with entry names that are invalid on the target file system. See EX-174.
+ * Tests for {@link FileUtil#unzip}: invalid entry names and path-traversal (zip-slip) protection.
  */
 class FileUtilUnzipTest {
 
@@ -90,5 +93,79 @@ class FileUtilUnzipTest {
         assertTrue(ex.getMessage().contains("?=`#*!.txt"), () -> "should name the offending entry: " + ex.getMessage());
         assertTrue(ex.getMessage().contains("invalid on this file system"),
             () -> "should state the name is invalid: " + ex.getMessage());
+    }
+
+    /**
+     * A zip entry escaping into a sibling directory whose name merely shares a character prefix with the
+     * destination ("out" vs "out_evil") must be rejected as path traversal.
+     *
+     * @throws IOException if creating the test archive fails
+     */
+    @Test
+    void unzipRejectsSiblingPrefixTraversal() throws IOException {
+        final Path parent = PathUtils.createTempDir(getClass().getSimpleName());
+        final Path destDir = Files.createDirectory(parent.resolve("out"));
+        final Path zipFile = parent.resolve("evil.zip");
+        try (ZipOutputStream zout = new ZipOutputStream(Files.newOutputStream(zipFile))) {
+            zout.putNextEntry(new ZipEntry("../out_evil/escaped.txt"));
+            zout.write("Test".getBytes(StandardCharsets.UTF_8));
+            zout.closeEntry();
+        }
+
+        assertThrows(IOException.class, () -> FileUtil.unzip(zipFile.toFile(), destDir.toFile()),
+            "sibling-prefix zip slip must be rejected");
+        assertFalse(Files.exists(parent.resolve("out_evil").resolve("escaped.txt")),
+            "zip entry escaped into a sibling directory");
+    }
+
+    /**
+     * Unzipping must create the destination directory when it does not exist yet; canonicalizing the destination
+     * must not require it to already exist.
+     *
+     * @throws IOException if creating the test archive fails
+     */
+    @Test
+    void unzipCreatesMissingDestinationDirectory() throws IOException {
+        final Path zipFile = PathUtils.createTempFile(getClass().getSimpleName(), ".zip");
+        try (ZipOutputStream zout = new ZipOutputStream(Files.newOutputStream(zipFile))) {
+            zout.putNextEntry(new ZipEntry("sub/file.txt"));
+            zout.write("Test".getBytes(StandardCharsets.UTF_8));
+            zout.closeEntry();
+        }
+        // unzip(File, File) requires an existing destination; the stream overload creates it, and canonicalizing
+        // the destination must not require it to already exist.
+        final Path destDir = PathUtils.createTempDir(getClass().getSimpleName()).resolve("not-created-yet");
+        try (ZipInputStream zin = new ZipInputStream(Files.newInputStream(zipFile))) {
+            FileUtil.unzip(zin, destDir.toFile(), 0);
+        }
+
+        assertTrue(Files.exists(destDir.resolve("sub/file.txt")),
+            "entry should be extracted into the freshly created destination");
+    }
+
+    /**
+     * An entry writing through a symlink that points outside the destination must be rejected: the destination and
+     * target are compared after resolving symlinks, not lexically. Skipped on Windows, where creating symlinks
+     * requires elevated privileges.
+     *
+     * @throws IOException if creating the test archive or symlink fails
+     */
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void unzipRejectsTraversalThroughSymlink() throws IOException {
+        final Path root = PathUtils.createTempDir(getClass().getSimpleName());
+        final Path destDir = Files.createDirectory(root.resolve("dest"));
+        final Path outside = Files.createDirectory(root.resolve("outside"));
+        Files.createSymbolicLink(destDir.resolve("link"), outside);
+        final Path zipFile = root.resolve("evil.zip");
+        try (ZipOutputStream zout = new ZipOutputStream(Files.newOutputStream(zipFile))) {
+            zout.putNextEntry(new ZipEntry("link/escaped.txt"));
+            zout.write("Test".getBytes(StandardCharsets.UTF_8));
+            zout.closeEntry();
+        }
+
+        assertThrows(IOException.class, () -> FileUtil.unzip(zipFile.toFile(), destDir.toFile()),
+            "zip slip through a symlink must be rejected");
+        assertFalse(Files.exists(outside.resolve("escaped.txt")), "zip entry escaped through a symlink");
     }
 }
